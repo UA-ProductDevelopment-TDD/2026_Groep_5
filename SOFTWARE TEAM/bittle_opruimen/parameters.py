@@ -1,0 +1,153 @@
+"""
+parameters.py  -  ALLE instellingen van de opruimrobot op 1 plek.
+==================================================================
+Bijsturen na een test? Pas de waarde HIER aan, niet in de andere scripts.
+Elke waarde komt uit de tabel "Harde parameters" in het overzicht.
+  (A) = afgesproken met het team
+  (V) = voorstel, mag nog veranderen
+  (M) = te meten met de echte robot (nu een schatting!)
+
+Afstanden in meter, hoeken in graden, tijden in seconden.
+"""
+
+# ============================================================ VERBINDING MET DE BITTLE
+VERBINDING = "ble"          # "ble"     = Bluetooth Low Energy, zonder koppelen (zoals bittle_zone)
+                            # "serieel" = gekoppelde Bluetooth-COM-poort of USB-kabel (zoals zoek_en_grijp)
+                            # "sim"     = geen robot: commando's worden alleen getoond
+BITTLE_NAAM = "BittleC9"    # begin van de Bluetooth-naam van jullie Bittle
+POORT = None                # bv. "COM7" bij "serieel". None = automatisch zoeken
+BAUD = 115200
+TOON_COMMANDOS = False      # True = elk commando naar de Bittle printen
+
+# ============================================================ CAMERA
+# De XIAO ESP32S3 Sense draait het voorbeeld "CameraWebServer" (Arduino) en zit op hetzelfde wifi.
+# Het IP-adres zie je in de Serial Monitor van de Arduino IDE als de XIAO opstart.
+CAMERA_BRON = "http://192.168.1.50:81/stream"   # XIAO-stream. Of 0 / 1 = webcam van de pc (om nu al te testen)
+CAMERA_VAST_ZETTEN = True   # witbalans en belichting van de XIAO vastzetten (stabielere kleuren)
+CAMERA_RESOLUTIE = 6        # XIAO framesize: 5 = QVGA 320x240, 6 = CIF 400x296, 8 = VGA 640x480
+TOON_BEELD = True           # venster met het camerabeeld + wat de robot ziet
+
+# ============================================================ GANG (Petoi-commando's)
+CMD_VOORUIT = "kwkF"        # (A) wandelen, niet kruipen
+                            # Tip: de firmware heeft ook gangen voor een Bittle MET arm (kwkArmF,
+                            # ktrArmF, kvtArmF). Loopt hij scheef of schuift hij? Probeer kwkArmF
+                            # (en kalibreer daarna opnieuw).
+CMD_LINKS = "kvtL"          # (A) draaien op de plaats
+CMD_RECHTS = "kvtR"         # (A)
+CMD_STIL = "kbalance"       # (A) stilstaan
+CMD_RECHT = "kup"           # rechtstaan
+CMD_RUST = "d"              # servo's uit (op het einde)
+PAUZE_NA_STOP = 0.5         # (V) stabiel staan na elke beweging
+
+# ============================================================ MAT (zie "De mat" in het overzicht)
+# Oorsprong (0,0) = binnenkant van de linker onderhoek van de tape. x naar rechts, y naar boven.
+MAT_BREEDTE = 1.00          # (V) m
+MAT_LENGTE = 1.50           # (V) m
+STAPELSTROOK = 0.20         # (V) diepte van de strook onder de bovenrand waar de stapels komen
+MARGE = 0.20                # (V) zoekbanen blijven zoveel van de tape (iets verder dan waar hij op de rand reageert)
+START_X, START_Y = 0.20, 0.20   # (V) waar het midden van de Bittle start
+START_HOEK = 90.0           # kop naar boven (+y)
+
+# ============================================================ KLEUREN (blokjes)
+KLEUR_VOLGORDE = ["blauw", "rood", "groen", "geel"]   # (A) vaste volgorde; plek 1 = eerste kleur
+# HSV-grenzen (tint 0-179, verzadiging 0-255, helderheid 0-255).
+# Rood: uit zoek_en_grijp_rood (afgesteld op jullie foto's in "Kleuren foto's/Rood").
+# Blauw: afgesteld op "Kleuren foto's/Blauw" (blokje is daar donker en weinig verzadigd:
+#        tint 105-124, verzadiging 40-95, helderheid 45-72). Max helderheid 160 zodat een
+#        wit/blauw laptopscherm niet meetelt.
+# Geel en groen: uit lego_kleur.py, nog NIET getest op echte foto's (M).
+# Let op: die foto's zijn met de laptopwebcam gemaakt. Met de XIAO opnieuw afstellen (M):
+#   kleur_blokjes.py  ->  AFSTELLEN = True
+KLEUREN = {
+    "rood":  [((0, 90, 45), (12, 255, 255)), ((165, 90, 45), (179, 255, 255))],
+    "blauw": [((100, 40, 35), (128, 255, 160))],
+    "geel":  [((20, 120, 100), (35, 255, 255))],
+    "groen": [((40, 80, 50), (85, 255, 255))],
+}
+MIN_DEEL = 0.002            # vlekjes kleiner dan 0,2% van het beeld negeren (ruis)
+MIDDEN_MARGE = 0.15         # (V) blokje is "midden" binnen +-15% van de beeldbreedte
+# Grijppositie (M): waar het blokje in beeld staat als het precies onder de klauw ligt.
+# 0 = bovenkant beeld, 1 = onderkant. Meten: blokje met de hand onder de klauw leggen en
+# in kleur_blokjes.py aflezen. Tot dan: oppervlak-regel uit zoek_en_grijp (6% van het beeld).
+GRIJP_Y = None              # bv. 0.80
+GRIJP_Y_MARGE = 0.06
+DICHTBIJ = 0.06             # zolang GRIJP_Y None is: grijpen als het blokje 6% van het beeld vult
+
+ZIEN_BEELDEN = 3            # (V) zo vaak na elkaar zien = bevestigd
+ZIEN_MAX_AFSTAND = 0.55     # (V) bij het zoeken blokjes verder dan 55 cm negeren (te klein om te volgen)
+KWIJT_BEELDEN = 15          # (V) zo vaak na elkaar niets = kwijt
+GRIJP_BEELDEN = 5           # zo vaak na elkaar op de grijppositie voor hij grijpt
+
+# ============================================================ RAND (zwarte tape)
+DONKER_DREMPEL = 70         # (M) grijswaarde 0-255: donkerder = tape
+DONKER_MAX_VERZADIGING = 60 # (M) tape is zwart/grijs: meer kleur dan dit = geen tape (bv. donkerblauw blokje)
+RAND_ZONE = 0.55            # alleen het onderste deel van het beeld bekijken (55%)
+RAND_REAGEER = 0.85         # (M) lijn lager dan 85% van het beeld -> reageren (met ZICHT hieronder: ~18 cm)
+RAND_AFSTAND = 0.18         # (M) reserve: afstand tot de tape als hij die niet uit het beeld kan halen
+LIJN_MIN_DIKTE = 0.02       # een donkere strook moet minstens 2% van de beeldhoogte dik zijn
+DUBBEL_MAX_GAT = 0.15       # licht tussen 2 lijnen mag max 15% van de beeldhoogte zijn
+RAND_WEGDRAAI = (120, 150)  # (A) willekeurige draai weg van een gewone rand
+HOEK_WEGDRAAI = 135         # (V) draai in een hoek
+
+# ============================================================ WAT ZIET DE CAMERA WAAR? (M)
+# Om te weten waar een blokje op de mat ligt (bv. om de stapels niet opnieuw op te rapen).
+# Meten: blokje recht voor de robot leggen, y aflezen in kleur_blokjes.py ("live"), afstand meten
+# van het midden van de Bittle tot het blokje.
+ZICHT_DICHT = (0.95, 0.10)  # (M) (y in beeld, afstand in m): blokje onderaan in beeld ligt 10 cm voor hem
+ZICHT_VER = (0.35, 0.60)    # (M) blokje op y 0.35 ligt 60 cm voor hem
+CAMERA_BEELDHOEK = 60       # (M) graden van links naar rechts in beeld
+SCHEEF_CORRECTIE = True     # richting juistzetten met de hoek van de tape in beeld
+
+# ============================================================ ZOEKEN
+BAAN_AFSTAND = 0.25         # (V) afstand tussen zoekbanen
+KIJK_AFSTAND = 0.40         # (V) om de zoveel meter rondkijken
+KIJK_HOEK = 60              # (A) 60 graden links en rechts kijken
+KIJK_PAUZE = 0.3            # (A) zo lang stilstaan per kijkrichting
+STAP = 0.50                 # max stuk in 1 keer vooruit
+KIJK_TIJDENS_WANDELEN = True  # (A) stoppen zodra hij onderweg iets ziet
+
+# ============================================================ NADEREN
+NADER_DRAAI = 10            # (V) graden per draaistapje
+NADER_STAP = 0.05           # (V) m per stapje vooruit
+NADER_MAX_TIJD = 60         # (V) s, daarna opgeven
+GRIJP_POGINGEN = 2          # (A) max 2 keer opnieuw proberen na een mislukte greep
+
+# ============================================================ ARM (uit zoek_en_grijp_rood_v3: neem jullie afgestelde waarden over!)
+NEK, ARM, KLAUW = 0, 1, 2   # joints: nek wordt nooit gestuurd
+KLAUW_OPEN = 40             # (M) joint 2
+KLAUW_DICHT = 0             # (M)
+ARM_OMLAAG = -40            # (M) joint 1: grijpen
+ARM_RUST = 0                # (M)
+ARM_ACHTER = 180            # (M) boven het bakje
+ARM_SNELHEID = 200          # (V) graden per seconde, zacht starten en stoppen
+ARM_TIK = 0.02              # elke 0,02 s een nieuwe hoek sturen
+CAMERA_BLIND_NA = 0.5       # (A) camera pas 0,5 s na "arm in rust" weer vertrouwen
+
+# ============================================================ BAKJE EN STAPELS
+BAKJE_MAX = 4               # (M) zoveel blokjes passen in het bakje
+STAPEL_EERSTE = 0.20        # (V) plek 1 = 20 cm van de linkerhoek (plek 4 dan 20 cm van rechts)
+STAPEL_AFSTAND = 0.20       # (V) elke volgende plek 20 cm verder naar rechts
+LEGEN_AFSTAND = 0.18        # (M) midden van de Bittle zoveel onder de bovenrand bij het legen
+LEGEN_METHODE = "pose"      # "pose" = eigen houding (LEGEN_POSE), "skill" = bestaand commando (LEGEN_SKILL)
+LEGEN_SKILL = "ksit"        # (M) zitten kantelt hem 30 graden naar achter
+# (M) Houding "op de achterpoten". Joints: 8-11 schouders (LV RV RA LA), 12-15 knieen (zelfde volgorde).
+# Startwaarde = de Petoi-houding "dropped" (75 graden naar achter gekanteld) uit petoi_skills.json.
+# Probeer in legen.py en pas aan tot het bakje leegloopt zonder dat hij omvalt.
+LEGEN_POSE = {8: -75, 9: -75, 10: 45, 11: 45, 12: 60, 13: 60, 14: -30, 15: -30}
+LEGEN_HOUDEN = 2.0          # (V) zo lang houden
+
+RIJ_ONDER_STROOK = 0.10     # (V) zo ver onder de stapelstrook wandelt hij zijwaarts naar zijn plek
+OPRUIM_MAX_TIJD = 15 * 60   # (V) s, veiligheid: daarna stopt opruimen.py hoe dan ook
+
+# ============================================================ BESTANDEN
+import os as _os
+MAP = _os.path.dirname(_os.path.abspath(__file__))
+KALIBRATIE_BESTAND = _os.path.join(MAP, "kalibratie.json")
+LOGBOEK = _os.path.join(MAP, "logboek.txt")
+FOTO_MAP = _os.path.join(MAP, "fotos")
+# Laatste meting van jullie (Arm hoek test/kalibratie.json, kwkF): 16,8 cm/s, 27 graden/s.
+# kalibratie.py overschrijft dit met een nieuwe meting op de echte mat.
+STANDAARD_KALIBRATIE = {"snelheid": 0.168, "draai_links": 27.0, "draai_rechts": 27.0, "afwijking": 0.0}
+# Klauw-check (uit bittle_arm_test.py): na "klauw dicht" de echte klauwhoek lezen met 'f'.
+# Staat hij minstens zoveel graden van "dicht", dan zit er iets tussen.
+GRIJP_TOLERANTIE = 8
