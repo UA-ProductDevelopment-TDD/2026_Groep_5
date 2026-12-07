@@ -26,15 +26,15 @@ Belangrijkste om eerst in te vullen:
 
 | Fase | Script | Wat je test |
 |---|---|---|
-| 1 | `bittle_verbinding.py` | verbinden, rechtstaan, wandelen, stoppen |
+| 1 | `bittle_verbinding.py` | verbinden, rechtstaan, wandelen, stoppen | lukt perfect
 | 1 | `kalibratie.py` | snelheid, draaisnelheid en afwijking op de echte mat → `kalibratie.json` |
 | 1 | `camera_xiao.py` | live beeld van de XIAO, beelden/s, foto's maken (toets s) |
 | 1 | `kleur_blokjes.py` | 4 kleuren herkennen; `MODUS = "afstellen"` voor de schuifjes, grijppositie aflezen |
 | 1 | `rand_herkennen.py` | enkele/dubbele lijn en hoek; `MODUS = "zelf"` werkt zonder camera |
-| 1 | `arm.py` | grijpen en droppen in het bakje (10 keer) |
-| 1 | `legen.py` | bakje leegmaken op de achterpoten |
+| 1 | `arm.py` | grijpen en droppen in het bakje (10 keer) | arm  is ook perfect en dropt altijd in het bakje
+| 1 | `legen.py` | bakje leegmaken op de achterpoten | is nu perfect hebben we wat aan moeten vernaderne maar wel echt goed nu helemaal optimaal met magneetje toevoegen nog zien of het terug open gaat.
 | 2 | `naderen_grijpen.py` | blokje 20–50 cm voor hem: ernaartoe en pakken (10 keer) |
-| 2 | `navigatie.py` | zoekronde, rand-reactie, naar stapelplek 1–4 (`MODUS`) |
+| 2 | `navigatie.py` | zoekronde, rand-reactie, naar stapelplek 1–4 (`MODUS`) | 
 | 3 | `opruimen.py` | alles samen |
 
 Ga pas naar de volgende stap als de vorige zijn "klaar als" haalt (staat bovenaan elk script),

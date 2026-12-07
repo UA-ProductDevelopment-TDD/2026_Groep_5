@@ -19,6 +19,7 @@ Klaar als: 9 op 10 juist op 10-50 cm, en geen vals blokje op de lege mat of de t
 
 MODUS = "live"
 AFSTEL_KLEUR = "blauw"
+RECHT_STAAN = True          # Bittle eerst rechtop + arm in zoekstand (ARM_RUST): zo kijkt de camera zoals bij het zoeken
 FOTO_MAP_TEST = None        # None = de map "fotos" naast de scripts
 
 import glob
@@ -109,8 +110,25 @@ def teken(beeld, blokken):
 
 
 # ---------------------------------------------------------------------- TESTS
+def _bittle_klaar():
+    """Bittle rechtop en arm in ARM_RUST, zodat de camera kijkt zoals tijdens het zoeken."""
+    if not RECHT_STAAN:
+        return None
+    import time
+    from bittle_verbinding import Bittle
+    from arm import Arm
+    print("Verbinden met de Bittle ...")
+    b = Bittle()
+    b.stuur(P.CMD_RECHT)
+    time.sleep(0 if b.sim else 2)
+    Arm(b).rust()
+    print(f"Bittle staat recht, arm op ARM_RUST = {P.ARM_RUST} graden.")
+    return b
+
+
 def test_live():
     from camera_xiao import Camera
+    bittle = _bittle_klaar()
     cam = Camera()
     try:
         while True:
@@ -127,10 +145,13 @@ def test_live():
         pass
     finally:
         cam.sluit()
+        if bittle:
+            bittle.sluit()
 
 
 def test_afstellen(kleur=AFSTEL_KLEUR):
     from camera_xiao import Camera
+    bittle = _bittle_klaar()
     cam = Camera()
     grenzen = [list(map(list, g)) for g in P.KLEUREN[kleur]]
     cv2.namedWindow("afstellen")
@@ -158,6 +179,8 @@ def test_afstellen(kleur=AFSTEL_KLEUR):
         pass
     finally:
         cam.sluit()
+        if bittle:
+            bittle.sluit()
 
 
 def test_fotos(map_=FOTO_MAP_TEST):

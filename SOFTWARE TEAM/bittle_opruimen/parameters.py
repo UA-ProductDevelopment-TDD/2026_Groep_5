@@ -11,19 +11,23 @@ Afstanden in meter, hoeken in graden, tijden in seconden.
 """
 
 # ============================================================ VERBINDING MET DE BITTLE
-VERBINDING = "ble"          # "ble"     = Bluetooth Low Energy, zonder koppelen (zoals bittle_zone)
+VERBINDING = "serieel"          # "ble"     = Bluetooth Low Energy, zonder koppelen (zoals bittle_zone)
                             # "serieel" = gekoppelde Bluetooth-COM-poort of USB-kabel (zoals zoek_en_grijp)
                             # "sim"     = geen robot: commando's worden alleen getoond
 BITTLE_NAAM = "BittleC9"    # begin van de Bluetooth-naam van jullie Bittle
 POORT = None                # bv. "COM7" bij "serieel". None = automatisch zoeken
 BAUD = 115200
 TOON_COMMANDOS = False      # True = elk commando naar de Bittle printen
+STEM_UIT = True             # bij elke verbinding "XAd" sturen: de Bittle reageert niet meer op spraakcommando's
+                            # (weer aanzetten kan met "XAc" in de seriele monitor of de Petoi-app)
+BALANS_UIT = True           # auto-balance (gyroscoop) UIT tijdens elk script: minder trillen/wiebelen.
+                            # Gebeurt bij het verbinden ('G'), en bij het afsluiten gaat hij weer aan.
 
 # ============================================================ CAMERA
 # De XIAO ESP32S3 Sense draait het voorbeeld "CameraWebServer" (Arduino) en zit op hetzelfde wifi.
 # Het IP-adres zie je in de Serial Monitor van de Arduino IDE als de XIAO opstart.
-CAMERA_BRON = "http://192.168.1.50:81/stream"   # XIAO-stream. Of 0 / 1 = webcam van de pc (om nu al te testen)
-CAMERA_VAST_ZETTEN = True   # witbalans en belichting van de XIAO vastzetten (stabielere kleuren)
+CAMERA_BRON = "http://172.20.10.12:81/stream"   # XIAO op de iPhone-hotspot. Android: "http://10.83.213.103:81/stream". 0 = webcam pc
+CAMERA_VAST_ZETTEN = False   # witbalans en belichting van de XIAO vastzetten (stabielere kleuren)
 CAMERA_RESOLUTIE = 6        # XIAO framesize: 5 = QVGA 320x240, 6 = CIF 400x296, 8 = VGA 640x480
 TOON_BEELD = True           # venster met het camerabeeld + wat de robot ziet
 
@@ -69,8 +73,8 @@ MIDDEN_MARGE = 0.15         # (V) blokje is "midden" binnen +-15% van de beeldbr
 # Grijppositie (M): waar het blokje in beeld staat als het precies onder de klauw ligt.
 # 0 = bovenkant beeld, 1 = onderkant. Meten: blokje met de hand onder de klauw leggen en
 # in kleur_blokjes.py aflezen. Tot dan: oppervlak-regel uit zoek_en_grijp (6% van het beeld).
-GRIJP_Y = None              # bv. 0.80
-GRIJP_Y_MARGE = 0.06
+GRIJP_Y = 0.93              # (M) blokje op ~4 cm voor de klauw (gemeten 07/12: y=0.9)
+GRIJP_Y_MARGE = 0.04
 DICHTBIJ = 0.06             # zolang GRIJP_Y None is: grijpen als het blokje 6% van het beeld vult
 
 ZIEN_BEELDEN = 3            # (V) zo vaak na elkaar zien = bevestigd
@@ -117,7 +121,34 @@ NEK, ARM, KLAUW = 0, 1, 2   # joints: nek wordt nooit gestuurd
 KLAUW_OPEN = 40             # (M) joint 2
 KLAUW_DICHT = 0             # (M)
 ARM_OMLAAG = -40            # (M) joint 1: grijpen
-ARM_RUST = 0                # (M)
+ARM_BOVEN_BLOK = ARM_OMLAAG + 10   # (M) joint 1: eerst tot net BOVEN het blokje zakken, daar de klauw openen
+ARM_ZAK_SNELHEID = 60       # (V) graden/s: het laatste stuk traag naar het blokje toe
+# Hoe grijpt hij?  "skill" = standaard Petoi-grijpskill (Bittle X+Arm-firmware), "arm" = eigen armbeweging
+GRIJP_METHODE = "arm"      
+GRIJP_SKILL = "kpickF"      # (M) "kpickF" = voor de arm, "kpickD" = onder de arm, "khunt" = snel grijpen
+GRIJP_SKILL_DUUR = 5.0      # (M) s wachten tot de skill helemaal klaar is
+# Door de voorpoten gaan bij het grijpen (de arm komt niet laag genoeg als hij rechtstaat)
+GRIJP_BUIG_FACTOR = 0.6     # (M) 0 = niet buigen, 1 = volledig "buttUp" (voor laag, achter hoog). Te hoog? -> 0.6, 0.7 ...
+GRIJP_BUIG_POSE = {8: 90, 9: 90, 10: 45, 11: 45, 12: -60, 13: -60, 14: 5, 15: 5}   # Petoi "buttUp" (joints 8-15)
+GRIJP_STAND = {j: 30 for j in range(8, 16)}   # poten als hij gewoon staat ("balance")
+GRIJP_BUIG_DUUR = 1.5       # (V) s om te buigen en weer recht te komen
+GRIJP_ALLEEN_ALS_VAST = False  # (A) alleen naar achter zwaaien als de klauw-check zegt dat er iets vast zit
+ARM_BOVEN_MARGE = 15        # (V) klauw gaat open zoveel graden boven de grondhoek
+GRIJP_PAUZE = 0.4           # (V) s pauze tussen klauw open / arm naar voor / klauw dicht (niet tegelijk)
+# Beweging NAAR VOOR met open klauw op de grond (na het zakken, voor de klauw dicht gaat).
+# Verschil t.o.v. de kameel-houding: "poten" = {joint: graden erbij}, "arm" = graden erbij.
+# Achterste schouders (10, 11) kleiner = achterpoten duwen naar achter = lijf schuift naar voor.
+# Afstellen met grijp_afstellen.py:  stap  /  stap achter -5  /  stap arm -5  -> opslaan
+GRIJP_STAP = {"poten": {}, "arm": 0}   # (M) eerst alleen de arm; poten erbij via grijp_afstellen.py
+GRIJP_STAP_DUUR = 0.8       # (V) s voor de beweging naar voor
+# Naar voor door te WANDELEN (met open klauw), daarna weer knielen. 0 = niet wandelen, dan GRIJP_STAP.
+GRIJP_WANDEL_CMD = "kwkF"   # (A) gewone wandelgang
+GRIJP_WANDEL_TIJD = 0.6     # (M) s wandelen: verder = groter, minder = kleiner
+GRIJP_GYRO_UIT = False      # (M) gyroscoop uit tijdens het buigen (anders wiebelt hij heen en weer)
+GYRO_SCHAKEL = "G"          # Petoi-commando dat de gyroscoop aan/uit schakelt (wisselt telkens)
+# Kameel-houding + grondhoek van de arm, afgesteld met grijp_afstellen.py (wint van de waarden hierboven)
+# (bestand: GRIJP_POSE_BESTAND, onderaan)
+ARM_RUST = -25              # (M)zoekstand = camerahoek
 ARM_ACHTER = 180            # (M) boven het bakje
 ARM_SNELHEID = 200          # (V) graden per seconde, zacht starten en stoppen
 ARM_TIK = 0.02              # elke 0,02 s een nieuwe hoek sturen
@@ -128,13 +159,21 @@ BAKJE_MAX = 4               # (M) zoveel blokjes passen in het bakje
 STAPEL_EERSTE = 0.20        # (V) plek 1 = 20 cm van de linkerhoek (plek 4 dan 20 cm van rechts)
 STAPEL_AFSTAND = 0.20       # (V) elke volgende plek 20 cm verder naar rechts
 LEGEN_AFSTAND = 0.18        # (M) midden van de Bittle zoveel onder de bovenrand bij het legen
-LEGEN_METHODE = "pose"      # "pose" = eigen houding (LEGEN_POSE), "skill" = bestaand commando (LEGEN_SKILL)
-LEGEN_SKILL = "ksit"        # (M) zitten kantelt hem 30 graden naar achter
-# (M) Houding "op de achterpoten". Joints: 8-11 schouders (LV RV RA LA), 12-15 knieen (zelfde volgorde).
-# Startwaarde = de Petoi-houding "dropped" (75 graden naar achter gekanteld) uit petoi_skills.json.
-# Probeer in legen.py en pas aan tot het bakje leegloopt zonder dat hij omvalt.
-LEGEN_POSE = {8: -75, 9: -75, 10: 45, 11: 45, 12: 60, 13: 60, 14: -30, 15: -30}
-LEGEN_HOUDEN = 2.0          # (V) zo lang houden
+LEGEN_METHODE = "pose"      # "pose" = eigen zithouding (legen_pose.json of LEGEN_POSE), "skill" = bestaand commando
+LEGEN_SKILL = "khu"         # (M) Petoi-skill "hu" (hands up): gaat op zijn ACHTERPOTEN staan, heft de
+                            #     voorpoten en zakt daarna terug. Alternatief: "kbx" (boksen, ook op de
+                            #     achterpoten, maar langer). "ksit" = alleen zitten (kantelt maar 30 graden).
+LEGEN_SKILL_DUUR = 6.0      # (M) s wachten tot de skill helemaal klaar is
+# (M) Zithouding om te legen: voorpoten gestrekt, achterpoten helemaal geplooid.
+# Joints: 8-11 schouders (links-voor, rechts-voor, rechts-achter, links-achter), 12-15 knieen (zelfde volgorde).
+# Startwaarde = de Petoi-houding "sit" uit petoi_skills.json. Stel de echte houding af met
+# legen.py -> MODUS = "afstellen" en typ "opslaan": dan komt ze in legen_pose.json en wint die van deze regel.
+LEGEN_POSE = {8: 45, 9: 45, 10: 105, 11: 105, 12: 45, 13: 45, 14: -45, 15: -45}
+LEGEN_HOUDEN = 2.0          # (V) zo lang blijven zitten
+LEGEN_DUUR = 2.0            # (V) s wachten tot hij helemaal zit (en tot hij weer recht staat)
+LEGEN_ZIT_TIJD = 1.0        # (V) s wachten na "kbalance" op het einde
+LEGEN_STAPPEN = 1           # (M) in hoeveel commando's hij gaat zitten. 1 = alle poten in 1 keer (de Bittle
+                            #     beweegt ze dan zelf tegelijk). Schiet hij te bruusk? Probeer 2 of 3.
 
 RIJ_ONDER_STROOK = 0.10     # (V) zo ver onder de stapelstrook wandelt hij zijwaarts naar zijn plek
 OPRUIM_MAX_TIJD = 15 * 60   # (V) s, veiligheid: daarna stopt opruimen.py hoe dan ook
@@ -144,6 +183,7 @@ import os as _os
 MAP = _os.path.dirname(_os.path.abspath(__file__))
 KALIBRATIE_BESTAND = _os.path.join(MAP, "kalibratie.json")
 LOGBOEK = _os.path.join(MAP, "logboek.txt")
+GRIJP_POSE_BESTAND = _os.path.join(MAP, "grijp_pose.json")   # kameel-houding uit grijp_afstellen.py
 FOTO_MAP = _os.path.join(MAP, "fotos")
 # Laatste meting van jullie (Arm hoek test/kalibratie.json, kwkF): 16,8 cm/s, 27 graden/s.
 # kalibratie.py overschrijft dit met een nieuwe meting op de echte mat.

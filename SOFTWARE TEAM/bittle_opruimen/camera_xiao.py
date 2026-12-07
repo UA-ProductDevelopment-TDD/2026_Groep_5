@@ -130,9 +130,47 @@ class Camera:
 
 
 # ---------------------------------------------------------------------- TEST
-def test(seconden=60):
+# RECHT_STAAN = True: de Bittle gaat eerst rechtop staan en de arm gaat in zoekstand
+# (ARM_RUST), zodat je de camerahoek kan instellen zoals hij echt kijkt tijdens het zoeken.
+# Toetsen in het beeldvenster:
+#   w / x = arm 5 graden hoger / lager (camera kijkt verder / dichterbij)
+#   r     = arm terug naar ARM_RUST uit parameters.py
+#   s     = foto opslaan       q = stoppen (Bittle gaat weer liggen)
+# De nieuwe armhoek wordt op het einde getoond: zet die in parameters.py als ARM_RUST.
+RECHT_STAAN = True
+SECONDEN = 600          # 10 minuten tijd om de camera af te stellen
+
+
+def _hulplijnen(beeld):
+    """Kruis in het midden en lijnen op 1/3 en 2/3: handig om de camera recht te zetten."""
+    h, b = beeld.shape[:2]
+    kleur = (0, 255, 255)
+    cv2.line(beeld, (b // 2, 0), (b // 2, h - 27), kleur, 1)
+    cv2.line(beeld, (0, h // 2), (b, h // 2), kleur, 1)
+    for y in (h // 3, 2 * h // 3):
+        cv2.line(beeld, (0, y), (b, y), (120, 120, 120), 1)
+    if getattr(P, "GRIJP_Y", None):
+        y = int(P.GRIJP_Y * h) if P.GRIJP_Y <= 1 else int(P.GRIJP_Y)
+        cv2.line(beeld, (0, y), (b, y), (0, 0, 255), 1)
+        cv2.putText(beeld, "GRIJP_Y", (4, max(12, y - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 0, 255), 1)
+
+
+def test(seconden=SECONDEN):
+    bittle, arm = None, None
+    armhoek = P.ARM_RUST
+    if RECHT_STAAN:
+        from bittle_verbinding import Bittle
+        from arm import Arm
+        print("Verbinden met de Bittle ...")
+        bittle = Bittle()
+        bittle.stuur(P.CMD_RECHT)
+        time.sleep(0 if bittle.sim else 2)
+        arm = Arm(bittle)
+        arm.rust()
+        print(f"Bittle staat recht, arm in zoekstand ({armhoek} graden).")
+
     cam = Camera()
-    print(f"Camera: {cam.bron}.  s = foto opslaan,  q = stoppen")
+    print(f"Camera: {cam.bron}.  w/x = arm hoger/lager,  r = reset,  s = foto,  q = stoppen")
     traag, t0 = 0, time.time()
     try:
         while time.time() - t0 < seconden:
@@ -141,16 +179,37 @@ def test(seconden=60):
                 continue
             if 0 < cam.fps < 5 and time.time() - t0 > 3:
                 traag += 1
+            _hulplijnen(beeld)
             h, b = beeld.shape[:2]
-            toets = cam.toon(beeld, f"{b}x{h}  {cam.fps:.1f} beelden/s   s=foto  q=stop")
+            tekst = f"{b}x{h} {cam.fps:.1f}/s"
+            if arm:
+                tekst += f"  arm {armhoek}  w/x=arm r=reset"
+            toets = cam.toon(beeld, tekst + "  s=foto q=stop")
             if toets == ord("s"):
                 print("Opgeslagen:", cam.foto(beeld))
+            elif arm and toets in (ord("w"), ord("x"), ord("r")):
+                if toets == ord("w"):
+                    armhoek += 5
+                elif toets == ord("x"):
+                    armhoek -= 5
+                else:
+                    armhoek = P.ARM_RUST
+                armhoek = max(-90, min(180, armhoek))
+                arm.beweeg({P.ARM: armhoek})
+                print(f"  arm: {armhoek} graden")
     except KeyboardInterrupt:
         pass
     finally:
         cam.sluit()
+        if bittle:
+            if arm:
+                arm.beweeg({P.ARM: P.ARM_RUST})
+            bittle.sluit()
     print(f"Gemiddeld ongeveer {cam.fps:.1f} beelden/s. "
           + ("OK" if traag == 0 else "Soms onder 5 beelden/s: kies een kleinere CAMERA_RESOLUTIE."))
+    if arm and armhoek != P.ARM_RUST:
+        print(f"\nJe hebt de arm op {armhoek} graden gezet (nu ARM_RUST = {P.ARM_RUST}).")
+        print(f"Bevalt dat beeld beter? Zet dan in parameters.py:  ARM_RUST = {armhoek}")
 
 
 if __name__ == "__main__":

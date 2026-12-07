@@ -35,6 +35,14 @@ class Bittle:
             print("[SIMULATIE] geen robot: commando's worden alleen getoond.")
         else:
             sys.exit(f"Onbekende VERBINDING '{self.soort}' in parameters.py")
+        if not self.sim and getattr(P, "STEM_UIT", False):
+            self.stuur("XAd")                          # spraakmodule: geen antwoordtoon en NIET reageren op stem
+            time.sleep(0.2)
+        self._balans_uit = False
+        if not self.sim and getattr(P, "BALANS_UIT", False):
+            self.stuur(P.GYRO_SCHAKEL)                 # 'G' = auto-balance (gyro) aan/uit; na opstarten staat hij AAN
+            self._balans_uit = True
+            time.sleep(0.2)
 
     # ------------------------------------------------------------------ versturen
     def stuur(self, cmd):
@@ -88,6 +96,10 @@ class Bittle:
         if self.sim:
             return
         try:
+            if getattr(self, "_balans_uit", False):    # auto-balance terug aan zoals hij was
+                self.stuur(P.GYRO_SCHAKEL)
+                self._balans_uit = False
+                time.sleep(0.2)
             self.stuur(P.CMD_STIL)
             time.sleep(0.5)
             self.stuur(P.CMD_RUST)

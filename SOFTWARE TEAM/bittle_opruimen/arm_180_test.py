@@ -5,7 +5,7 @@ Open dit bestand in IDLE en druk F5. Het moet in de map bittle_opruimen staan.
 Handig om te kijken of de kabel van de XIAO genoeg ruimte heeft aan het scharnier.
 """
 
-VERBINDING_TEST = "serieel"   # "serieel" = USB-kabel of COM-poort, "ble" = Bluetooth
+VERBINDING_TEST = "ble"       # "ble" = Bluetooth, "serieel" = USB-kabel of COM-poort
 
 import time
 
