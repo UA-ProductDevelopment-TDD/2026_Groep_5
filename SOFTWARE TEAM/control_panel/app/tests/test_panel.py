@@ -13,7 +13,7 @@ import engine
 import server
 
 PANEL = engine.ROOT / 'web' / 'panel'
-FIRMWARE = engine.PROJECT.parent / 'bittle_opruimen' / 'CameraWebServer'
+FIRMWARE = engine.PROJECT.parent / 'camera_firmware'
 
 
 def firmware_page():

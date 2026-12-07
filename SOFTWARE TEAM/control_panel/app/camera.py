@@ -1,6 +1,6 @@
 """Addresses of the XIAO ESP32S3 camera for the control panel's Camera tab.
 
-The XIAO runs the Arduino CameraWebServer example (bittle_opruimen/CameraWebServer): the MJPEG stream is on
+The XIAO runs the Arduino CameraWebServer example (camera_firmware): the MJPEG stream is on
 port 81 at /stream, while /status and /control stay on port 80 (app_httpd.cpp starts the stream server on
 server_port + 1). Both answer with Access-Control-Allow-Origin: *, so the browser talks to the camera directly
 and this server only works out the addresses.
@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 # The team's scripts keep the camera address here; reading it avoids a second copy that drifts.
-PARAMETERS = Path(__file__).resolve().parents[2] / 'bittle_opruimen' / 'parameters.py'
+PARAMETERS = Path(__file__).resolve().parents[2] / 'robot_scripts' / 'parameters.py'
 HOST = re.compile(r'^[A-Za-z0-9.-]+$')
 
 

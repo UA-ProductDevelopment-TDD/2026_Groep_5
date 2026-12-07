@@ -1,0 +1,7 @@
+# Python caches and environments: made on each computer, never shared.
+__pycache__/
+*.pyc
+.venv/
+.tools/
+# Claude Code's working copies of branches.
+.claude/worktrees/

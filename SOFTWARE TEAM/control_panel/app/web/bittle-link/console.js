@@ -20,7 +20,7 @@ const PAD = [['↖', 'L', 'Forward left'], ['↑', 'F', 'Forward'], ['↗', 'R',
 const POSTURE_GROUPS = [
   ['Poses', [['kbalance', 'Balance'], ['kup', 'Stand up'], ['ksit', 'Sit'], ['krest', 'Rest'], ['kstr', 'Stretch'], ['kbuttUp', 'Butt up']]],
   ['Head', [['m 0 30', 'Look left'], ['m 0 0', 'Look ahead'], ['m 0 -30', 'Look right']]],
-  // Claw angles measured by the team on this robot: KLAUW_OPEN / KLAUW_DICHT in bittle_opruimen/parameters.py.
+  // Claw angles measured by the team on this robot: KLAUW_OPEN / KLAUW_DICHT in robot_scripts/parameters.py.
   ['Claw', [['i 2 40', 'Open claw'], ['i 2 0', 'Close claw']]],
   ['Setup and falls', [['kzero', 'Zero'], ['kcalib', 'Calibrate'], ['klifted', 'Lifted'], ['kdropped', 'Dropped'], ['klnd', 'Landing']]]];
 const SKILL_GROUPS = [

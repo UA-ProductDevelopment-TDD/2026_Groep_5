@@ -18,7 +18,7 @@ Kies *Bluetooth BLE* of *USB serial*, of *Test mode* om zonder robot te proberen
 | Onderdeel | Toegevoegd | Bron |
 |---|---|---|
 | Schuifjes | arm (servo 1, −10…180°) en klauw (servo 2, −120…120°), onder het hoofd | grenzen van de firmware voor `ROBOT_ARM`: `angleLimit` in `OpenCat.h` (OpenCatEsp32) |
-| Postures → Claw | klauw open (`i 2 40`) en dicht (`i 2 0`) | `KLAUW_OPEN` / `KLAUW_DICHT` in `bittle_opruimen/parameters.py`, gemeten door het team |
+| Postures → Claw | klauw open (`i 2 40`) en dicht (`i 2 0`) | `KLAUW_OPEN` / `KLAUW_DICHT` in `robot_scripts/parameters.py`, gemeten door het team |
 | Skills → Arm | pick, put, toss (gewoon, D en F) en launch | `InstinctBittleESP_arm.h` (OpenCatEsp32) |
 | Gait | walk, trot, crawl en step met arm (`kwkArmF` …) | `InstinctBittleESP_arm.h` |
 

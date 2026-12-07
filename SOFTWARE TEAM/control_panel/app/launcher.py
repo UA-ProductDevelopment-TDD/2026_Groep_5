@@ -1,4 +1,7 @@
-"""Start the local server, then open the workbench once it is ready."""
+"""Start the local server, then open the workbench once it is ready.
+
+    python app/launcher.py [page]     page: a path to open instead of the workbench, e.g. panel (the control panel)
+"""
 import subprocess
 import sys
 import time
@@ -7,6 +10,7 @@ import webbrowser
 from pathlib import Path
 
 url = 'http://127.0.0.1:8765'
+page = url + '/' + sys.argv[1].strip('/') if len(sys.argv) > 1 else url
 
 
 def ready():
@@ -18,7 +22,7 @@ def ready():
 
 
 if ready():
-    webbrowser.open(url)
+    webbrowser.open(page)
     print('Bittle Studio is already running. Reusing the existing simulation.')
 else:
     process = subprocess.Popen([sys.executable, 'server.py'], cwd=Path(__file__).parent)
@@ -27,11 +31,11 @@ else:
             if process.poll() is not None:
                 raise SystemExit('Server could not start; see the error above.')
             if ready():
-                webbrowser.open(url)
+                webbrowser.open(page)
                 break
             time.sleep(.5)
         else:
-            print('Still starting. Open ' + url + ' once the server is ready.')
+            print('Still starting. Open ' + page + ' once the server is ready.')
         process.wait()
     except KeyboardInterrupt:
         process.terminate()

@@ -1,7 +1,7 @@
 """
 arm_180_test.py  -  arm even naar 180 graden (naar achter) en terug
 ==================================================================
-Open dit bestand in IDLE en druk F5. Het moet in de map bittle_opruimen staan.
+Open dit bestand in IDLE en druk F5. Het moet in de map robot_scripts staan.
 Handig om te kijken of de kabel van de XIAO genoeg ruimte heeft aan het scharnier.
 """
 
