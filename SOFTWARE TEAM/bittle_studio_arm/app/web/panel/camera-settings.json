@@ -1,0 +1,35 @@
+{
+  "source": "The OV2640 page of the Arduino CameraWebServer example in bittle_opruimen/CameraWebServer (camera_index.h, index_ov2640_html_gz) and its /control handler (app_httpd.cpp). Values and ranges are copied from there; tests/test_panel.py checks them against those files.",
+  "omitted": "led_intensity: the XIAO ESP32S3 board defines no LED_GPIO_NUM (camera_pins.h), so the firmware answers it with an error.",
+  "settings": [
+    {"var": "framesize", "label": "Resolution", "kind": "select", "options": [
+      [15, "UXGA 1600×1200"], [14, "SXGA 1280×1024"], [13, "HD 1280×720"], [12, "XGA 1024×768"], [11, "SVGA 800×600"],
+      [10, "VGA 640×480"], [9, "HVGA 480×320"], [8, "CIF 400×296"], [7, "320×320"], [6, "QVGA 320×240"], [5, "240×240"],
+      [4, "HQVGA 240×176"], [3, "QCIF 176×144"], [2, "128×128"], [1, "QQVGA 160×120"], [0, "96×96"]]},
+    {"var": "quality", "label": "JPEG quality (lower is better)", "kind": "range", "min": 4, "max": 63},
+    {"var": "brightness", "label": "Brightness", "kind": "range", "min": -2, "max": 2},
+    {"var": "contrast", "label": "Contrast", "kind": "range", "min": -2, "max": 2},
+    {"var": "saturation", "label": "Saturation", "kind": "range", "min": -2, "max": 2},
+    {"var": "special_effect", "label": "Special effect", "kind": "select", "options": [
+      [0, "No effect"], [1, "Negative"], [2, "Greyscale"], [3, "Red tint"], [4, "Green tint"], [5, "Blue tint"], [6, "Sepia"]]},
+    {"var": "awb", "label": "Automatic white balance", "kind": "check"},
+    {"var": "awb_gain", "label": "White balance gain", "kind": "check"},
+    {"var": "wb_mode", "label": "White balance mode", "kind": "select", "options": [
+      [0, "Auto"], [1, "Sunny"], [2, "Cloudy"], [3, "Office"], [4, "Home"]]},
+    {"var": "aec", "label": "Automatic exposure (sensor)", "kind": "check"},
+    {"var": "aec2", "label": "Automatic exposure (DSP)", "kind": "check"},
+    {"var": "ae_level", "label": "Exposure level", "kind": "range", "min": -2, "max": 2},
+    {"var": "aec_value", "label": "Exposure", "kind": "range", "min": 0, "max": 1200},
+    {"var": "agc", "label": "Automatic gain", "kind": "check"},
+    {"var": "agc_gain", "label": "Gain", "kind": "range", "min": 0, "max": 30},
+    {"var": "gainceiling", "label": "Gain ceiling", "kind": "range", "min": 0, "max": 6},
+    {"var": "bpc", "label": "Black pixel correction", "kind": "check"},
+    {"var": "wpc", "label": "White pixel correction", "kind": "check"},
+    {"var": "raw_gma", "label": "Raw gamma", "kind": "check"},
+    {"var": "lenc", "label": "Lens correction", "kind": "check"},
+    {"var": "hmirror", "label": "Mirror horizontally", "kind": "check"},
+    {"var": "vflip", "label": "Flip vertically", "kind": "check"},
+    {"var": "dcw", "label": "Downsize (DCW)", "kind": "check"},
+    {"var": "colorbar", "label": "Colour bar test pattern", "kind": "check"}
+  ]
+}

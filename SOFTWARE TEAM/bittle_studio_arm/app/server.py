@@ -22,6 +22,7 @@ from engine import ASSETS, DATA, ROOT, SAVED_MOTIONS, Simulation, asset_path, as
 from motion_export import build_motion, firmware_skill, python_motion, python_script, sequence_samples
 from scripting import ScriptRunner, validate_scripts
 import skills
+import camera
 from packs import list_packs, pack_path, save_pack, validate_controls
 
 sim = None
@@ -803,6 +804,20 @@ def delete_actor(actor_id: str):
         actor = sim.actors.pop(actor_id)
         p.removeBody(actor.robot, physicsClientId=sim.client)
     return {'ok': True}
+
+
+@app.get('/panel')
+def control_panel():
+    return FileResponse(ROOT / 'web/panel/index.html', headers={'Cache-Control': 'no-cache'})
+
+
+@app.get('/api/camera/address')
+def camera_address(text: str = ''):
+    """Camera URLs for what was typed; with nothing typed, for CAMERA_BRON in the team's parameters.py."""
+    source = text or camera.default_source()
+    if not source:
+        return {'host': None, 'stream': None, 'control': None, 'from_parameters': False}
+    return {**camera.addresses(source), 'from_parameters': not text}
 
 
 app.mount('/web', StaticFiles(directory=ROOT / 'web'), name='web')

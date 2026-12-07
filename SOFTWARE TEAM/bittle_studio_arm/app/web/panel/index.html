@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bittle X+Arm · Control panel</title>
+<link rel="icon" type="image/svg+xml" href="/web/icon.svg">
+<link rel="stylesheet" href="/web/panel/panel.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="brand-mark">b.</span><span>Bittle X+Arm<small>CONTROL PANEL</small></span></div>
+  <nav role="tablist" aria-label="Control panel">
+    <button role="tab" id="tab-robot" aria-controls="robot" data-tab="robot">Robot</button>
+    <button role="tab" id="tab-camera" aria-controls="camera" data-tab="camera">Camera</button>
+    <button role="tab" id="tab-simulation" aria-controls="simulation" data-tab="simulation">Simulation</button>
+    <button role="tab" id="tab-scripts" aria-controls="scripts" data-tab="scripts">Python scripts</button>
+  </nav>
+</header>
+<main>
+  <!-- The robot console and the simulator are the existing pages, so there is one copy of each.
+       They load on first opening and stay loaded, so a Bluetooth connection survives a tab switch. -->
+  <section role="tabpanel" id="robot" aria-labelledby="tab-robot" class="frame-tab" hidden>
+    <iframe title="Robot console" data-src="/web/bittle-link/index.html" allow="bluetooth; serial"></iframe>
+  </section>
+
+  <section role="tabpanel" id="camera" aria-labelledby="tab-camera" hidden>
+    <div class="camera">
+      <div class="camera-view">
+        <form id="cameraForm" class="camera-connect">
+          <label>Camera address <input id="cameraAddress" placeholder="192.168.1.50" autocomplete="off" spellcheck="false"></label>
+          <button class="primary" id="cameraConnect">Connect</button>
+          <button type="button" id="cameraDisconnect" disabled>Disconnect</button>
+          <button type="button" id="cameraSnapshot" disabled title="Save one picture from the camera">Save picture</button>
+        </form>
+        <p id="cameraStatus" class="status">Not connected.</p>
+        <div class="picture"><img id="cameraImage" alt="Live picture from the arm camera" hidden><p id="cameraEmpty">The live picture appears here.</p></div>
+        <p class="note">The XIAO ESP32S3 runs the CameraWebServer example. Its IP address shows in the Arduino Serial Monitor when it starts; this PC must be on the same Wi-Fi. The picture comes from <code>http://&lt;address&gt;:81/stream</code>, the settings from <code>http://&lt;address&gt;/control</code>. If the picture stays empty, close the Python camera window: the camera may serve only one viewer at a time.</p>
+      </div>
+      <aside class="camera-settings">
+        <h2>Camera settings</h2>
+        <p class="note">Read from the camera on connect; each change is sent at once. They reset when the camera restarts.</p>
+        <div id="cameraSettings"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section role="tabpanel" id="simulation" aria-labelledby="tab-simulation" class="frame-tab" hidden>
+    <iframe title="Simulation" data-src="/" allow="bluetooth; serial"></iframe>
+  </section>
+
+  <section role="tabpanel" id="scripts" aria-labelledby="tab-scripts" hidden>
+    <div class="placeholder">
+      <h2>Python scripts</h2>
+      <p>Running the team's scripts from <code>bittle_opruimen</code> will come here.</p>
+      <p>Until then, run them as before from a terminal or your editor, for example <code>py camera_xiao.py</code>. Studio's own Python code window is under <b>Simulation → Python code</b>.</p>
+    </div>
+  </section>
+</main>
+<script type="module" src="/web/panel/panel.js"></script>
+</body>
+</html>

@@ -9,6 +9,11 @@ The rest of this README is Bittle Studio's own.
 | Robot model | `robot-models/bittle/bittle-arm.urdf`: the head replaced by the arm on the neck servo (servo 0), `arm-joint` (servo 1, −10…180°) and `claw-joint` (servo 2, −120…120°) | Mounting and servo numbers: [Petoi robot arm guide](https://docs.petoi.com/extensible-modules/robot-arm); limits: `angleLimit` for `ROBOT_ARM` in OpenCatEsp32 `src/OpenCat.h` |
 | Skills | `app/petoi_skills.json` imported from the arm firmware's table: pick, put, toss and the arm gaits | [OpenCatEsp32 `src/InstinctBittleESP_arm.h`](https://github.com/PetoiCamp/OpenCatEsp32/blob/04f61fe9311eb2443091b4629c83dfea7950930f/src/InstinctBittleESP_arm.h) at `04f61fe` |
 | Console | arm and claw sliders, claw open/close, arm skills and gaits (as `../bittle_link_arm`) | claw open 40 / closed 0: `bittle_opruimen/parameters.py` |
+| Control panel | `http://127.0.0.1:8765/panel` (start Studio first): tabs **Robot** (the Bittle Link console), **Camera** (XIAO stream and settings), **Simulation** (Studio), **Python scripts** (placeholder). Files: `app/web/panel/`, `app/camera.py` | Camera addresses and settings: `bittle_opruimen/CameraWebServer` (`app_httpd.cpp`, `camera_index.h`); default address: `CAMERA_BRON` in `parameters.py` |
+
+**Control panel.** Connect the robot in the **Robot** tab only: the Simulation tab is the full Studio, whose own
+Bluetooth button would open a second connection to the same robot. The Camera tab talks to the XIAO directly; the
+camera may serve its stream to only one viewer at a time (not yet checked on the XIAO), so close the Python camera window before connecting.
 
 **Limits.** Petoi publishes no CAD or dimensions for the arm, so the arm and claw are simple boxes whose lengths and
 masses are estimates (60 mm arm, 24 mm jaws, 36 g in all). Directions are a first guess: positive lifts the arm and
