@@ -60,5 +60,30 @@ $('connect').onclick = () => link.connect($('transport').value).catch(error => t
 $('disconnect').onclick = () => link.disconnect().catch(error => toast(error.message, true));
 $('developerMode').onchange = () => link.setDeveloperMode($('developerMode').checked).catch(error => toast(error.message, true));
 initSerialMonitor($('serialMonitor'), {link});
+
+// Inside the control panel, the Python scripts tab drives the robot through this page's connection: the script queues
+// commands at the panel server, and this page fetches and sends them. Standalone Bittle Link has no such server.
+if (window.parent !== window && window.parent.location.pathname === '/panel') {
+  let after = null;
+  const report = () => fetch('/api/robot/state', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({connected: link.connected, transport: link.status().transport || null})}).catch(() => {});
+  link.addEventListener('state', report);
+  setInterval(report, 2000);
+  report();
+  (async function relay() {
+    for (;;) {
+      try {
+        const box = await fetch(`/api/robot/outbox?after=${after ?? 0}`).then(r => r.json());
+        // Commands queued before this page opened are stale: start from the newest one.
+        if (after === null) after = box.last;
+        else for (const {n, command} of box.commands) {
+          after = n;
+          if (link.connected) await link.press(command, 'Python script').catch(error => toast(error.message, true));
+        }
+      } catch {}
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  })();
+}
 document.addEventListener('visibilitychange', () => { if (document.hidden && link.status().busy) link.stop().catch(() => {}); });
 window.addEventListener('pagehide', () => link.cleanup());

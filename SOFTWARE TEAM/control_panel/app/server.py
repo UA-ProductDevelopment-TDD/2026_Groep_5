@@ -23,6 +23,7 @@ from motion_export import build_motion, firmware_skill, python_motion, python_sc
 from scripting import ScriptRunner, validate_scripts
 import skills
 import camera
+from main_script import MainScript, RobotRelay
 from packs import list_packs, pack_path, save_pack, validate_controls
 
 sim = None
@@ -99,6 +100,7 @@ async def lifespan(app):
     thread.start()
     yield
     runner.stop()
+    main_script.stop()  # the main algorithm must not outlive the panel that relays its robot commands
     checkpoint()
     sim.closed = True
     thread.join(2)
@@ -818,6 +820,67 @@ def camera_address(text: str = ''):
     if not source:
         return {'host': None, 'stream': None, 'control': None, 'from_parameters': False}
     return {**camera.addresses(source), 'from_parameters': not text}
+
+
+# Python scripts tab: the team's main algorithm, linked to the Robot tab's Bluetooth and the Camera tab's camera.
+relay = RobotRelay()
+main_script = MainScript(relay)
+
+
+@app.get('/api/main')
+def main_status(after: int = 0, source: bool = False):
+    return {**main_script.status(after), **relay.status(), **({'source': main_script.source()} if source else {})}
+
+
+@app.post('/api/main/run')
+def main_run(request: Request):
+    main_script.run(str(request.base_url).rstrip('/'))
+    return main_script.status()
+
+
+@app.post('/api/main/stop')
+def main_stop():
+    main_script.stop()
+    return main_script.status()
+
+
+@app.post('/api/robot/send')
+def robot_send(body: dict):
+    if not relay.status()['robot_connected']:
+        raise ValueError('The robot is not connected. Open the Robot tab and press Connect Bittle first.')
+    return {'n': relay.send(body.get('command', ''))}
+
+
+@app.get('/api/robot/outbox')
+def robot_outbox(after: int = 0):
+    commands, last = relay.take(after)
+    return {'commands': commands, 'last': last}
+
+
+@app.post('/api/robot/state')
+def robot_state(body: dict):
+    relay.report(body.get('connected'), body.get('transport'))
+    return relay.status()
+
+
+@app.post('/api/camera/connected')
+def camera_connected(body: dict):
+    """The Camera tab says which camera it shows (or none), so scripts take their photos from the same one."""
+    relay.camera = camera.addresses(body['address']) if body.get('address') else None
+    return relay.status()
+
+
+@app.get('/api/camera/photo')
+def camera_photo():
+    if not relay.camera:
+        raise ValueError('The camera is not connected. Open the Camera tab and press Connect first.')
+    url = relay.camera['control'] + '/capture'
+    try:
+        reply = httpx.get(url, timeout=8)
+        reply.raise_for_status()
+    except httpx.HTTPError as error:
+        raise ValueError(f'No photo from {url} ({error}). Is the XIAO on and on the same Wi-Fi?') from None
+    return Response(reply.content, media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
 
 
 app.mount('/web', StaticFiles(directory=ROOT / 'web'), name='web')

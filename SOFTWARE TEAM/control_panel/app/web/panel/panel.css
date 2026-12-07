@@ -35,3 +35,19 @@ main { flex: 1; max-width: none; margin: 0; padding: 0; min-height: 0; }
 .placeholder h2 { color: var(--text); }
 
 @media (max-width: 800px) { .camera { grid-template-columns: 1fr; } }
+
+/* Python scripts tab: the main algorithm's text beside its output, with Run and Stop on top. */
+.scripts { padding: 16px; max-width: 1400px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; box-sizing: border-box; }
+.scripts-bar { display: flex; gap: 10px; align-items: center; }
+.scripts-bar > div { flex: 1; }
+.scripts-bar h2 { margin: 0; font-size: 16px; }
+.scripts-bar p { margin: 2px 0 0; }
+.light { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.light::before { content: '●'; margin-right: 6px; color: #6b3f3b; }
+.light.on { color: var(--text); }
+.light.on::before { color: var(--accent); }
+.scripts-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+.scripts-body section { display: flex; flex-direction: column; min-height: 0; }
+.scripts-body h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.scripts-body pre { flex: 1; margin: 0; overflow: auto; background: #0d151c; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.45; white-space: pre; }
+.scripts-body .output { white-space: pre-wrap; }

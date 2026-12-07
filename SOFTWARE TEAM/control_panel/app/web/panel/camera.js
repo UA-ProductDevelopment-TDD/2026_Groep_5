@@ -67,7 +67,7 @@ function reloadStream() {
 
 async function connect(event) {
   event.preventDefault();
-  disconnect();
+  disconnect(false);  // the new address follows; telling the server "none" first could arrive after it
   let address;
   try {
     address = await json(`/api/camera/address?text=${encodeURIComponent($('cameraAddress').value)}`);
@@ -76,6 +76,7 @@ async function connect(event) {
     return;
   }
   camera = address;
+  tellServer(camera.host);
   status(`Connecting to ${camera.host}…`);
   $('cameraDisconnect').disabled = $('cameraSnapshot').disabled = false;
   const image = $('cameraImage');
@@ -92,7 +93,14 @@ async function connect(event) {
   }
 }
 
-function disconnect() {
+// The Python scripts tab takes its photos from the camera shown here, so the server needs to know which one.
+function tellServer(host) {
+  fetch('/api/camera/connected', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({address: host})})
+    .catch(() => status('The control panel server did not answer; Python scripts cannot take photos.', true));
+}
+
+function disconnect(tell = true) {
+  if (camera && tell) tellServer(null);
   const image = $('cameraImage');
   image.onload = image.onerror = null;
   // Clearing src closes the MJPEG connection, which frees the camera for another viewer.
