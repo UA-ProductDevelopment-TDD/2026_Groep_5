@@ -45,6 +45,8 @@ async function savePack() {
 
 const panel = initConsole($('console'), {
   link, toast, offlineHint: 'Not connected. Choose a connection above and press Connect Bittle.',
+  // Sub-tabs (Move, Postures, Skills, Joints, Buttons, Robot settings): the whole console on one page was too much to scan.
+  tabs: true,
   store: local.store, library: local.library,
   tools: [
     {label: 'Import pack', title: 'Load buttons and Studio functions from the saved-motions folder', onClick: openImport},

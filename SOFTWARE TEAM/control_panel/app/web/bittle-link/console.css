@@ -185,3 +185,8 @@
 
 /* Arm version: head, arm and claw sliders stacked in the top row. */
 .joint-top { display: grid; gap: 6px; }
+
+/* Sub-tabs on a wide page: keep the direction pad thumb-sized instead of stretching across the whole pane. */
+.bittle-console.tabbed .console-pad { max-width: 330px; margin: 10px auto 0; }
+.bittle-console.tabbed .console-pad button { aspect-ratio: 1; height: auto; }
+.bittle-console.tabbed .console-tabs button { font-size: 13px; }

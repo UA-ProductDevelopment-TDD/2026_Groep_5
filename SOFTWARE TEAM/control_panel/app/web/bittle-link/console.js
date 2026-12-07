@@ -290,6 +290,8 @@ export function initConsole(root, {link, toast = message => console.warn(message
       {label: 'Move', nodes: [root.querySelector('[data-section="move"]')]},
       {label: 'Postures', nodes: [root.querySelector('[data-section="postures"]')]},
       {label: 'Skills', nodes: [root.querySelector('[data-section="skills"]')]},
+      // The joint sliders (arm and claw included) get a tab of their own rather than sitting under every other one.
+      ...(joints ? [{label: 'Joints', nodes: [part('jointPanel')]}] : []),
       ...(library ? [{label: 'My skills', nodes: [root.querySelector('[data-section="myskills"]')]}] : []),
       {label: 'Buttons', nodes: [root.querySelector('[data-section="buttons"]')]},
       {label: 'Robot settings', nodes: [root.querySelector('[data-section="settings"]')]}];
