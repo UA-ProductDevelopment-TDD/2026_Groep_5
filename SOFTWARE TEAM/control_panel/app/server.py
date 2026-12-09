@@ -25,6 +25,7 @@ import skills
 import camera
 import kleuren
 import zoekzone
+import grijpzone
 from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
 
@@ -972,6 +973,28 @@ def zoek_opslaan(body: dict):
     """The Zoekhouding Opslaan button: write ZOEK_ARMHOEK and KIJKZONE into parameters.py."""
     zoek_live.set(body.get('values'))
     return zoek_live.save()
+
+
+grijp_live = grijpzone.Live()
+
+
+@app.get('/api/grijp')
+def grijp_get():
+    """The grab movement the sliders show now (robot.grijp_beweging(), grijp_afstellen.py)."""
+    return grijp_live.get()
+
+
+@app.post('/api/grijp')
+def grijp_set(body: dict):
+    """Set the sliders' values; the script uses them the next time it plays the movement."""
+    return grijp_live.set(body.get('values'))
+
+
+@app.post('/api/grijp/opslaan')
+def grijp_opslaan(body: dict):
+    """The Grijpbeweging Opslaan button: write the values into parameters.py."""
+    grijp_live.set(body.get('values'))
+    return grijp_live.save()
 
 
 @app.post('/api/camera/connected')

@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -14,6 +15,7 @@ import engine
 import kleuren
 import server
 import zoekzone
+import grijpzone
 
 PANEL = engine.ROOT / 'web' / 'panel'
 FIRMWARE = engine.PROJECT.parent / 'camera_firmware'
@@ -250,6 +252,180 @@ class ZoekzoneTest(unittest.TestCase):
             self.assertEqual(client.get('/api/zoek').json(), changed)
             self.assertEqual(client.post('/api/zoek', json={'values': {**changed, 'arm': 500}}).status_code, 400)
             server.zoek_live = zoekzone.Live()   # the test must not leave its slider values behind
+
+
+class GrijpzoneTest(unittest.TestCase):
+    @staticmethod
+    def sample():
+        lines = [f'{name} = {default!r}   # c' for name, _, _, _, _, default in grijpzone.FIELDS.values()]
+        return 'A = 1\n' + '\n'.join(lines) + '\nB = 2\n'
+
+    def test_save_rewrites_only_its_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            path.write_text(self.sample(), encoding='utf-8')
+            self.assertEqual(grijpzone.saved(path), grijpzone.DEFAULT)
+            changed = {**grijpzone.DEFAULT, 'zak_snelheid': 0.85, 'zak_voor': 12, 'zak_achter': -5, 'klauw_open': 55,
+                       'klauw_dicht': 4, 'klauw_snelheid': 10, 'pauze_onder': 1.5}
+            grijpzone.save(changed, path)
+            text = path.read_text(encoding='utf-8')
+            self.assertEqual(grijpzone.saved(path), changed)
+            self.assertTrue(text.startswith('A = 1\nZAK_EXTRA_VOOR = 12') and text.endswith('B = 2\n'))
+            self.assertEqual(text.count('ZAK_SNELHEID'), 1)
+            self.assertEqual(text.count('\n'), self.sample().count('\n'))
+            path.write_text('A = 1\n', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                grijpzone.save(grijpzone.DEFAULT, path)
+
+    def test_bad_values_are_refused(self):
+        for bad in ({'zak_snelheid': 0.04}, {'zak_snelheid': 1.5}, {'zak_voor': 41}, {'zak_achter': 1.5}, {'klauw_open': 91},
+                    {'klauw_dicht': -11}, {'klauw_dicht': True}, {'klauw_snelheid': 4}, {'pauze_onder': 3.5}, {'pauze_onder': -1}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                grijpzone.clean({**grijpzone.DEFAULT, **bad})
+        for bad in ({'zak_snelheid': 0.5}, [1], {}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                grijpzone.clean(bad)
+
+    def test_real_parameters_file_and_routes(self):
+        real = grijpzone.saved()
+        self.assertEqual(real, grijpzone.clean(real))
+        with TestClient(server.app) as client:
+            server.grijp_live = grijpzone.Live()
+            self.assertEqual(client.get('/api/grijp').json(), real)
+            changed = {**real, 'zak_snelheid': 0.9, 'zak_voor': 10}
+            self.assertEqual(client.post('/api/grijp', json={'values': changed}).json(), changed)
+            self.assertEqual(client.get('/api/grijp').json(), changed)
+            self.assertEqual(client.post('/api/grijp', json={'values': {**changed, 'klauw_dicht': 99}}).status_code, 400)
+            server.grijp_live = grijpzone.Live()   # the test must not leave its slider values behind
+
+    def test_the_page_loads_the_sliders(self):
+        self.assertIn('startGrijpzone', (PANEL / 'panel.js').read_text(encoding='utf-8'))
+        self.assertIn('id="grijpSliders"', (PANEL / 'index.html').read_text(encoding='utf-8'))
+        script = (PANEL / 'grijpzone.js').read_text(encoding='utf-8')
+        for key in grijpzone.FIELDS:
+            self.assertIn(f"key: '{key}'", script)
+
+
+class GrijpBewegingTest(unittest.TestCase):
+    """robot.py: the four phases of the own grab movement, tested without a robot (the commands are collected)."""
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'robot_scripts'))
+        import robot
+        cls.robot = robot
+        cls.frames = json.loads((Path(__file__).resolve().parents[1] / 'petoi_skills.json').read_text(encoding='utf-8'))['skills']['pickD']['frames']
+
+    def setUp(self):
+        self.sent = []
+        self.w = {**grijpzone.DEFAULT, 'klauw_open': 40, 'klauw_dicht': 0, 'klauw_snelheid': 20, 'pauze_onder': 0.0}
+        patches = [mock.patch.object(self.robot, 'stuur', lambda cmd, wacht=0.0: self.sent.append((cmd, wacht))),
+                   mock.patch.object(self.robot.time, 'sleep', lambda seconds: self.sent.append(('sleep', seconds))),
+                   mock.patch.object(self.robot, 'rechtstaan', lambda: self.sent.append(('rechtstaan', 0)))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def legs(self, hoeken):
+        return {j: hoeken[j] for j in range(8, 16)}
+
+    def test_dip_is_the_first_frames_with_the_claw_open(self):
+        zak = self.robot._zak_frames(self.frames, self.w)
+        self.assertEqual(len(zak), 3)
+        for nummer, hoeken in enumerate(zak):
+            bron = {j: self.frames[nummer][j] for j in self.robot.GRIJP_JOINTS}
+            print(f'zakken frame {nummer + 1}: eigen {hoeken} | pickD {bron}')
+            self.assertEqual(hoeken[2], 40)   # the claw does not follow pickD (0, 65, 65)
+            self.assertEqual({**hoeken, 2: 0}, {**bron, 2: 0})   # everything else is pickD, exactly
+
+    def test_extra_depth_only_in_frame_3_and_the_same_left_and_right(self):
+        zak = self.robot._zak_frames(self.frames, {**self.w, 'zak_voor': 10, 'zak_achter': 5})
+        self.assertEqual(self.legs(zak[0]), {j: 30 for j in range(8, 16)})   # frames 1 and 2 as in pickD
+        self.assertEqual(self.legs(zak[1]), {j: 30 for j in range(8, 16)})
+        diep = zak[2]
+        self.assertEqual([diep[j] for j in (8, 9)], [64, 64])      # front shoulders 54 + 10
+        self.assertEqual([diep[j] for j in (10, 11)], [59, 59])    # back shoulders 54 + 5
+        self.assertEqual([diep[j] for j in (12, 13)], [-28, -28])  # front knees -18 - 10 (deeper)
+        self.assertEqual([diep[j] for j in (14, 15)], [-23, -23])  # back knees -18 - 5
+        negatief = self.robot._zak_frames(self.frames, {**self.w, 'zak_voor': -10, 'zak_achter': 0})[2]
+        self.assertEqual([negatief[j] for j in (8, 12)], [44, -8])  # less deep: the other way, same on both sides
+
+    def test_stand_up_is_the_rest_with_the_claw_closed(self):
+        op = self.robot._op_frames(self.frames, {**self.w, 'klauw_dicht': 3})
+        self.assertEqual(len(op), 2)
+        for nummer, hoeken in zip((3, 4), op):
+            bron = {j: self.frames[nummer][j] for j in self.robot.GRIJP_JOINTS}
+            print(f'opstaan frame {nummer + 1}: eigen {hoeken} | pickD {bron}')
+            self.assertEqual(hoeken[2], 3)
+            self.assertEqual({**hoeken, 2: 0}, {**bron, 2: 0})
+
+    def test_a_frame_goes_as_short_arm_command_and_one_pose_for_the_legs(self):
+        """Over Bluetooth a text command may be 19 characters; the 8 legs go as ONE pose packet (9 joints fit, 8 legs = 18 bytes)."""
+        for hoeken in self.robot._zak_frames(self.frames, {**self.w, 'zak_voor': 40, 'zak_achter': -20}):
+            self.sent.clear()
+            self.robot.grijp_frame_sturen(hoeken, 0.3)
+            (arm, _), (pose, wacht) = self.sent
+            self.assertEqual(arm, f"i 1 {hoeken[1]} 2 {hoeken[2]}")
+            self.assertLessEqual(len(arm), 19)
+            self.assertTrue(pose.startswith('#pose '))
+            paren = [int(x) for x in pose.split()[1:]]
+            self.assertEqual(dict(zip(paren[::2], paren[1::2])), self.legs(hoeken))
+            self.assertLessEqual(len(paren) + 2, 20)
+            self.assertEqual(wacht, 0.3)   # the wait comes after the legs
+
+    def test_phase_1_opens_the_claw_first_and_waits_between_frames(self):
+        self.robot.grijp_fase_zakken({**self.w, 'zak_snelheid': 0.7})
+        self.assertEqual(self.sent[0], ('i 2 40', self.robot.P.GRIJP_PAUZE))
+        pauzes = [wacht for cmd, wacht in self.sent if cmd.startswith('#pose')]
+        self.assertEqual(pauzes, [0.7, 0.7, 0.7])
+
+    def test_phase_2_closes_the_claw_in_small_steps_at_the_set_speed(self):
+        self.robot.grijp_fase_klauw_dicht({**self.w, 'pauze_onder': 1.5, 'klauw_snelheid': 10})
+        self.assertEqual(self.sent[0], ('sleep', 1.5))                    # first stand still
+        stappen = [int(cmd.split()[2]) for cmd, _ in self.sent[1:]]
+        self.assertEqual(stappen, list(range(38, -1, -2)))                  # 40 -> 0 in steps of KLAUW_STAP
+        self.assertTrue(all(cmd.startswith('i 2 ') and wacht == 0.2 for cmd, wacht in self.sent[1:]))   # 2 degrees at 10 degrees/s
+
+    def test_phase_3_reads_the_real_claw_angle(self):
+        lezen = []
+
+        def lees(cmd=None):
+            lezen.append(cmd)
+            return [0] * 2 + [echt] + [0] * 13
+        with mock.patch.object(self.robot, 'lees_hoeken', lees):
+            echt = 25
+            self.assertTrue(self.robot.grijp_fase_controle(self.w))     # claw stayed 25 degrees open: something is in it
+            echt = 3
+            self.assertFalse(self.robot.grijp_fase_controle(self.w))    # claw closed (within the tolerance of 8)
+        self.assertEqual(lezen, ['fp', 'fp'])                           # "j" would only repeat the commanded angle
+        self.assertEqual(self.sent[-1], ('i 2 0', 0.0))                 # servos back on, claw stays closed
+
+    def test_phase_4_stands_up_only_with_a_block(self):
+        self.assertFalse(self.robot.grijp_fase_rechtstaan(self.w, False))
+        self.assertEqual([cmd for cmd, _ in self.sent], ['i 2 40', 'rechtstaan'])
+        self.sent.clear()
+        self.assertTrue(self.robot.grijp_fase_rechtstaan({**self.w, 'klauw_dicht': 2}, True))
+        self.assertEqual([cmd.split('#pose')[0] for cmd, _ in self.sent if cmd.startswith('i')], ['i 1 5 2 2', 'i 1 0 2 2'])
+        self.assertEqual(len([1 for cmd, _ in self.sent if cmd.startswith('#pose')]), 2)
+        self.assertNotIn('rechtstaan', [cmd for cmd, _ in self.sent])
+
+    def test_the_four_phases_run_in_order_and_give_the_answer(self):
+        namen = []
+        for naam in ('grijp_fase_zakken', 'grijp_fase_klauw_dicht'):
+            patch = mock.patch.object(self.robot, naam, lambda w, naam=naam: namen.append(naam))
+            patch.start()
+            self.addCleanup(patch.stop)
+        for vast in (True, False):
+            namen.clear()
+            with mock.patch.object(self.robot, 'grijp_instellingen', lambda: self.w), \
+                 mock.patch.object(self.robot, 'grijp_fase_controle', lambda w: namen.append('controle') or vast), \
+                 mock.patch.object(self.robot, 'grijp_fase_rechtstaan', lambda w, v: namen.append(f'rechtstaan {v}') or v):
+                self.assertEqual(self.robot.grijp_beweging('eigen'), vast)
+            self.assertEqual(namen, ['grijp_fase_zakken', 'grijp_fase_klauw_dicht', 'controle', f'rechtstaan {vast}'])
+
+    def test_robot_tab_sends_pose_commands_as_one_packet(self):
+        text = (PANEL.parent / 'bittle-link' / 'app.js').read_text(encoding='utf-8')
+        self.assertIn("startsWith('#pose ')", text)
+        self.assertIn('link.sendPose(', text)
 
 
 class CameraSettingsTest(unittest.TestCase):

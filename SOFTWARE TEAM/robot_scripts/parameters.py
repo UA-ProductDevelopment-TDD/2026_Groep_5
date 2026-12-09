@@ -44,7 +44,8 @@ CMD_RECHTS = "kvtR"         # (A)
 CMD_STIL = "kbalance"       # (A) stilstaan
 CMD_RECHT = "kup"           # rechtstaan
 CMD_RUST = "d"              # servo's uit (op het einde)
-PAUZE_NA_STOP = 0.5         # (V) stabiel staan na elke beweging
+TEKST_MAX = 19              # (A) langste tekstcommando over Bluetooth (1 BLE-pakket van 20 bytes, met regeleinde); langer wordt geweigerd
+PAUZE_NA_STOP = 0.5        # (V) stabiel staan na elke beweging
 WACHT_NA_KUP = 2.0          # (V) s wachten tot hij rechtstaat na "kup" (test_paneel.py)
 SKILL_WACHT = 2.0           # (V) s wachten na skill(naam) tot de skill klaar is (skill(naam, wacht=...) kan anders)
 ZIT_SKILL = "sit"           # (A) Petoi-skill voor zitten (naam in petoi_skills.json)
@@ -165,8 +166,8 @@ GRIJP_POGINGEN = 2          # (A) max 2 keer opnieuw proberen na een mislukte gr
 
 # ============================================================ ARM (uit zoek_en_grijp_rood_v3: neem jullie afgestelde waarden over!)
 NEK, ARM, KLAUW = 0, 1, 2   # joints: nek wordt nooit gestuurd
-KLAUW_OPEN = 40             # (M) joint 2
-KLAUW_DICHT = 0             # (M)
+KLAUW_OPEN = 40   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUW_DICHT = 0   # tabblad Camera > Grijpbeweging > Opslaan
 ARM_OMLAAG = -40            # (M) joint 1: grijpen
 ARM_BOVEN_BLOK = ARM_OMLAAG + 10   # (M) joint 1: eerst tot net BOVEN het blokje zakken, daar de klauw openen
 ARM_ZAK_SNELHEID = 60       # (V) graden/s: het laatste stuk traag naar het blokje toe
@@ -174,6 +175,23 @@ ARM_ZAK_SNELHEID = 60       # (V) graden/s: het laatste stuk traag naar het blok
 GRIJP_METHODE = "arm"      
 GRIJP_SKILL = "kpickF"      # (M) "kpickF" = voor de arm, "kpickD" = onder de arm, "khunt" = snel grijpen
 GRIJP_SKILL_DUUR = 5.0      # (M) s wachten tot de skill helemaal klaar is
+# Eigen, instelbare grijpbeweging (robot.grijp_beweging): de frames van GRIJP_BASIS_SKILL in 4 fases (poten als 1 "#pose").
+# Afstellen met grijpen/grijp_afstellen.py: tabblad Camera > Grijpbeweging (schuifjes) > Opslaan.
+GRIJP_MANIER = "skill"      # (A) "skill" = de originele Petoi-skill GRIJP_BASIS_SKILL (kpickD), "eigen" = de aangepaste versie hieronder
+GRIJP_BASIS_SKILL = "pickD" # (A) skill uit petoi_skills.json waar de eigen beweging van afgeleid is (en die bij "skill" gespeeld wordt)
+# De eigen beweging heeft 4 fases: zakken (frame 1 t/m ZAK_FRAMES van de basisskill, klauw open), klauw dicht (in stapjes), controle
+# (echte klauwhoek), rechtstaan (de rest van de frames, klauw dicht). KLAUW_OPEN en KLAUW_DICHT staan bij de arm hierboven.
+# Schuifjes (tabblad Camera > Grijpbeweging > Opslaan) zetten deze waarden en KLAUW_OPEN, KLAUW_DICHT:
+ZAK_EXTRA_VOOR = 10   # tabblad Camera > Grijpbeweging > Opslaan
+ZAK_EXTRA_ACHTER = 0   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUW_SNELHEID = 20   # tabblad Camera > Grijpbeweging > Opslaan
+PAUZE_ONDER = 0.5   # tabblad Camera > Grijpbeweging > Opslaan
+ZAK_SNELHEID = 0.6   # tabblad Camera > Grijpbeweging > Opslaan
+ZAK_FRAMES = 3              # (A) zoveel frames van de basisskill zijn het zakken (pickD: frame 1 t/m 3); de rest is het rechtstaan
+KLAUW_STAP = 2              # (V) graden per stapje als de klauw dichtgaat (tijd per stapje = KLAUW_STAP / KLAUW_SNELHEID)
+GRIJP_SKILLS_TEST = ["pick", "pickF", "pickD", "put", "putF", "putD"]   # (V) skills die grijpen/grijp_skills.py één voor één toont
+                            # (meer testen? zet er bv. "hunt", "toss", "tossF", "tossD" bij)
+GRIJP_SKILLS_WACHT = 6.0    # (M) s wachten tot een skill uit GRIJP_SKILLS_TEST klaar is
 # Door de voorpoten gaan bij het grijpen (de arm komt niet laag genoeg als hij rechtstaat)
 GRIJP_BUIG_FACTOR = 0.6     # (M) 0 = niet buigen, 1 = volledig "buttUp" (voor laag, achter hoog). Te hoog? -> 0.6, 0.7 ...
 GRIJP_BUIG_POSE = {8: 90, 9: 90, 10: 45, 11: 45, 12: -60, 13: -60, 14: 5, 15: 5}   # Petoi "buttUp" (joints 8-15)

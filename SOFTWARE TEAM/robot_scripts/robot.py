@@ -14,6 +14,10 @@ Bewegen
   draai_rechts(seconden)
   zitten()              de Petoi-skill uit parameters.ZIT_SKILL
   skill(naam, wacht)    een ingebouwde Petoi-skill uit petoi_skills.json, bv. "sit" of "ksit"
+  grijp_beweging(manier=None)  de grijpbeweging: originele kpickD ("skill") of de eigen, instelbare versie ("eigen"),
+                        volgens P.GRIJP_MANIER. grijp_instellingen() geeft de schuifjes van tabblad Camera > Grijpbeweging;
+                        grijp_fase_zakken / _klauw_dicht / _controle / _rechtstaan zijn de 4 fases apart (stapmodus);
+                        grijp_origineel() en grijp_frame_sturen(hoeken, wacht) zijn de losse stukken
   stuur(cmd, wacht=0)   1 los OpenCat-commando (bv. "i 2 40"), daarna 'wacht' seconden wachten
 
 Lezen
@@ -146,23 +150,164 @@ def skill(naam, wacht=None):
     stuur("k" + kort, P.SKILL_WACHT if wacht is None else wacht)
 
 
+GRIJP_JOINTS = [P.ARM, P.KLAUW] + list(range(8, 16))   # de nek (joint 0) en de overige joints worden nooit gestuurd
+_VOOR, _ACHTER = (8, 9, 12, 13), (10, 11, 14, 15)   # schouders en knieën van de voor- en achterpoten
+
+
+def grijp_instellingen():
+    """De schuifjes van tabblad Camera > Grijpbeweging, zoals ze nu staan:
+    {zak_voor, zak_achter, klauw_open, klauw_dicht, klauw_snelheid, pauze_onder, zak_snelheid}.
+    Opgeslagen waarden: P.ZAK_EXTRA_VOOR, ZAK_EXTRA_ACHTER, KLAUW_OPEN, KLAUW_DICHT, KLAUW_SNELHEID, PAUZE_ONDER, ZAK_SNELHEID."""
+    return _vraag("/api/grijp")
+
+
+def _zak_frames(frames, w):
+    """Fase 1: de eerste P.ZAK_FRAMES frames van de basisskill, de klauw in elk frame op w['klauw_open']. In het laatste (diepste)
+    frame gaat elke poot-joint extra graden (w['zak_voor'] voor, w['zak_achter'] achter) VERDER van P.GRIJP_STAND weg, naar
+    de kant waar hij in dat frame al heen gaat (schouders omhoog, knieën dieper). Links en rechts krijgen dezelfde waarde."""
+    uit = []
+    for nummer in range(P.ZAK_FRAMES):
+        hoeken = {j: frames[nummer][j] for j in GRIJP_JOINTS}
+        hoeken[P.KLAUW] = w["klauw_open"]
+        if nummer == P.ZAK_FRAMES - 1:
+            for j in range(8, 16):
+                extra = w["zak_voor"] if j in _VOOR else w["zak_achter"]
+                if frames[nummer][j] != P.GRIJP_STAND[j]:
+                    hoeken[j] += extra if frames[nummer][j] > P.GRIJP_STAND[j] else -extra
+        uit.append(hoeken)
+    return uit
+
+
+def _op_frames(frames, w):
+    """Fase 4: de rest van de frames van de basisskill, de klauw in elk frame op w['klauw_dicht']."""
+    return [{**{j: f[j] for j in GRIJP_JOINTS}, P.KLAUW: w["klauw_dicht"]} for f in frames[P.ZAK_FRAMES:]]
+
+
+GRIJP_NAMEN = {1: "arm", 2: "klauw",
+               8: "linkervoor heup", 9: "rechtervoor heup", 10: "rechterachter heup", 11: "linkerachter heup",
+               12: "linkervoor knie", 13: "rechtervoor knie", 14: "rechterachter knie", 15: "linkerachter knie"}   # servo_order in petoi_skills.json
+
+
+def grijp_origineel():
+    """De frames van P.GRIJP_BASIS_SKILL zoals ze in petoi_skills.json staan: lijst van frames, elk 16 hoeken."""
+    lijst = _skills()
+    if P.GRIJP_BASIS_SKILL not in lijst:
+        raise SystemExit(f"Onbekende skill '{P.GRIJP_BASIS_SKILL}' in GRIJP_BASIS_SKILL.")
+    return lijst[P.GRIJP_BASIS_SKILL]["frames"]
+
+
+def grijp_frame_sturen(hoeken, wacht=0.0):
+    """Stuur 1 frame {joint: hoek} naar de Bittle en wacht daarna 'wacht' seconden.
+    Arm en klauw gaan als kort "i"-commando (over Bluetooth mag een tekstcommando maar P.TEKST_MAX tekens zijn). De 8 poten
+    gaan als 1 "#pose"-commando: het paneel stuurt ze als 1 binair pakket, zodat alle poten tegelijk bewegen (zoals het
+    tabblad Robot de skills afspeelt). Opeenvolgende "i"-commando's zouden de poten na elkaar bewegen en hem laten kantelen."""
+    arm = " ".join(f"{j} {hoeken[j]}" for j in (P.ARM, P.KLAUW))
+    stuur(f"i {arm}")
+    poten = " ".join(f"{j} {hoeken[j]}" for j in range(8, 16))
+    stuur(f"#pose {poten}", wacht)
+
+
+def grijp_beweging(manier=None):
+    """De grijpbeweging. manier = P.GRIJP_MANIER ("skill" of "eigen"), tenzij je er een meegeeft.
+    "skill": de originele Petoi-skill P.GRIJP_BASIS_SKILL (kpickD), P.GRIJP_SKILL_DUUR s.
+    "eigen": 4 fases met de frames van die skill uit petoi_skills.json en de instellingen van het tabblad Camera > Grijpbeweging
+    (grijp_instellingen()): 1 zakken (klauw open), 2 klauw dicht (in stapjes), 3 controle (echte klauwhoek), 4 rechtstaan
+    (alleen als het blokje vastzit). Geeft True (blokje vast) of False. Bij "skill" geeft ze None (daar valt niets te controleren)."""
+    manier = manier or P.GRIJP_MANIER
+    if manier == "skill":
+        skill(P.GRIJP_BASIS_SKILL, P.GRIJP_SKILL_DUUR)
+        return None
+    if manier != "eigen":
+        raise SystemExit(f"GRIJP_MANIER moet 'skill' of 'eigen' zijn, niet {manier!r}.")
+    w = grijp_instellingen()
+    grijp_fase_zakken(w)
+    grijp_fase_klauw_dicht(w)
+    return grijp_fase_rechtstaan(w, grijp_fase_controle(w))
+
+
+def _toon_frame(titel, hoeken, bron, uitgebreid):
+    """Print een frame dat gestuurd wordt. uitgebreid: per joint (nummer, naam, hoek; met de hoek uit petoi_skills.json erbij
+    als die anders is) en daaronder het hele frame zoals het in petoi_skills.json staat."""
+    if not uitgebreid:
+        print(f"{titel}: {hoeken}", flush=True)
+        return
+    print(titel, flush=True)
+    for joint, hoek in hoeken.items():
+        verschil = "" if hoek == bron[joint] else f"   <-- petoi_skills.json: {bron[joint]}"
+        print(f"  {joint} {GRIJP_NAMEN[joint]}: {hoek}{verschil}", flush=True)
+    print(f"  petoi_skills.json (16 hoeken): {bron}", flush=True)
+
+
+def grijp_fase_zakken(w, uitgebreid=False):
+    """Fase 1, zakken: klauw open (w['klauw_open']), dan frame 1 t/m P.ZAK_FRAMES van de basisskill met de klauw open en in het
+    laatste frame de extra diepte (w['zak_voor'], w['zak_achter']). w['zak_snelheid'] s tussen de frames."""
+    bron = grijp_origineel()
+    print(f"Fase 1: zakken, klauw open op {w['klauw_open']}, frame 1 t/m {P.ZAK_FRAMES}.", flush=True)
+    stuur(f"i {P.KLAUW} {w['klauw_open']}", P.GRIJP_PAUZE)
+    for nummer, hoeken in enumerate(_zak_frames(bron, w), 1):
+        _toon_frame(f"Frame {nummer}/{len(bron)}", hoeken, bron[nummer - 1], uitgebreid)
+        grijp_frame_sturen(hoeken, w["zak_snelheid"])
+
+
+def grijp_fase_klauw_dicht(w):
+    """Fase 2, klauw dicht: w['pauze_onder'] s stilstaan, dan de klauw in stapjes van P.KLAUW_STAP graden van w['klauw_open']
+    naar w['klauw_dicht'], met w['klauw_snelheid'] graden per seconde."""
+    print(f"Fase 2: {w['pauze_onder']:g} s stilstaan, dan klauw dicht van {w['klauw_open']} naar {w['klauw_dicht']} "
+          f"met {w['klauw_snelheid']} graden per seconde.", flush=True)
+    time.sleep(w["pauze_onder"])
+    hoek, eind = w["klauw_open"], w["klauw_dicht"]
+    tijd = P.KLAUW_STAP / max(w["klauw_snelheid"], 1)
+    while hoek != eind:
+        hoek = min(hoek + P.KLAUW_STAP, eind) if eind > hoek else max(hoek - P.KLAUW_STAP, eind)
+        stuur(f"i {P.KLAUW} {hoek}", tijd)
+
+
+def grijp_fase_controle(w):
+    """Fase 3, controle: de ECHTE klauwhoek lezen (met "fp"; "j" geeft de bevolen hoek en dus altijd 'dicht'). Staat de klauw
+    minstens P.GRIJP_TOLERANTIE graden van w['klauw_dicht'], dan zit er iets tussen. Geeft True (vast) of False."""
+    echt = lees_hoeken("fp")[P.KLAUW_JOINT]
+    vast = abs(echt - w["klauw_dicht"]) >= P.GRIJP_TOLERANTIE
+    print(f"Fase 3: klauw bevolen {w['klauw_dicht']}, echt {echt} -> {'blokje zit vast' if vast else 'niets vast (klauw staat dicht)'}.",
+          flush=True)
+    stuur(f"i {P.KLAUW} {w['klauw_dicht']}")   # lezen maakt de servo's los: dit zet ze weer aan, de klauw blijft dicht
+    return vast
+
+
+def grijp_fase_rechtstaan(w, vast, uitgebreid=False):
+    """Fase 4, rechtstaan: zit het blokje vast, dan de rest van de frames van de basisskill met de klauw op w['klauw_dicht']
+    (w['zak_snelheid'] s tussen de frames) en True. Zit het niet vast: klauw open, rechtstaan (kup) en False."""
+    if not vast:
+        print("Fase 4: niets vast: klauw open en rechtstaan.", flush=True)
+        stuur(f"i {P.KLAUW} {w['klauw_open']}", P.GRIJP_PAUZE)
+        rechtstaan()
+        return False
+    bron = grijp_origineel()
+    print(f"Fase 4: blokje vast, frame {P.ZAK_FRAMES + 1} t/m {len(bron)} met de klauw dicht op {w['klauw_dicht']}.", flush=True)
+    for nummer, hoeken in enumerate(_op_frames(bron, w), P.ZAK_FRAMES + 1):
+        _toon_frame(f"Frame {nummer}/{len(bron)}", hoeken, bron[nummer - 1], uitgebreid)
+        grijp_frame_sturen(hoeken, w["zak_snelheid"])
+    return True
+
+
 def zitten():
     """Laat de Bittle zitten."""
     skill(P.ZIT_SKILL, P.ZIT_WACHT)
 
 
 # ------------------------------------------------------------------ lezen
-def lees_hoeken():
-    """De 16 servohoeken (lijst, index = servonummer), zoals de Bittle ze meldt na P.HOEKEN_CMD."""
+def lees_hoeken(cmd=None):
+    """De 16 servohoeken (lijst, index = servonummer), zoals de Bittle ze meldt na P.HOEKEN_CMD ("j": de laatst bevolen
+    hoeken). cmd="fp" geeft de ECHTE hoeken (de Robot-tab leest ze met "f" en vraagt ze dan met "j")."""
+    cmd = cmd or P.HOEKEN_CMD
     voor = _vraag("/api/robot/joints")["n"]
-    stuur(P.HOEKEN_CMD)
+    stuur(cmd)
     einde = time.time() + P.HOEKEN_WACHT
     while time.time() < einde:
         nu = _vraag("/api/robot/joints")
         if nu["n"] > voor:
             return nu["angles"]
         time.sleep(0.1)
-    raise SystemExit(f"De Bittle antwoordde niet op '{P.HOEKEN_CMD}' binnen {P.HOEKEN_WACHT:g} s.")
+    raise SystemExit(f"De Bittle antwoordde niet op '{cmd}' binnen {P.HOEKEN_WACHT:g} s.")
 
 
 def klauwhoek():

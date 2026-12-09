@@ -81,7 +81,10 @@ if (window.parent !== window && window.parent.location.pathname === '/panel') {
         if (after === null) after = box.last;
         else for (const {n, command} of box.commands) {
           after = n;
-          if (link.connected) await link.press(command, 'Python script').catch(error => toast(error.message, true));
+          // "#pose 8 54 9 54 ..." (servo angle pairs): all those servos in ONE binary pose packet, so they move together.
+          // Several "i" commands one after the other move the legs one group after the other.
+          if (link.connected && command.startsWith('#pose ')) await link.sendPose(command.slice(6).trim().split(/\s+/).map(Number), 'Python script').catch(error => toast(error.message, true));
+          else if (link.connected) await link.press(command, 'Python script').catch(error => toast(error.message, true));
         }
       } catch {}
       await new Promise(resolve => setTimeout(resolve, 100));
