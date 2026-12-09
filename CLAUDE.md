@@ -10,13 +10,13 @@ Doel van het project: zie `SOFTWARE TEAM/docs/doel.md`.
 - Alle getallen staan in `robot_scripts/parameters.py`.
 - Gebruik de ingebouwde Petoi-skills uit `control_panel/app/petoi_skills.json` waar het kan.
 - Scripts per blok in een map: `robot_scripts/kleur/`, `rand/`, `grijpen/`, `legen/`, `zoeken/`.
-- Bruikbare code en afgestelde waarden overnemen uit `robot_scripts/archive/v1/`.
+- We schrijven alle code opnieuw. Uit `robot_scripts/archive/v1/` nemen we alleen afgestelde waarden en meetresultaten over (kleurgrenzen, poses, hoeken), geen code.
 
 ## Bestanden
 - Nooit bestanden verwijderen; oude scripts gaan naar `archive/v1/`.
 
 ## Git
-- Onze basisbranch is `control-panel`; nooit op `main` werken.
+- Werk op de huidige branch; nieuwe branches maken we vanaf `control-panel`, nooit op `main` werken.
 - Niet pushen, dat doen we zelf.
 
 ## Werkwijze

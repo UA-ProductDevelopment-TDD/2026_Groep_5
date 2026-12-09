@@ -7,7 +7,11 @@ en wat we moeten bewaren. Er is geen code aangepast, verplaatst of verwijderd.
 `parameters.py`. Staat er niets over een test, dan staat er *niet getest / onbekend*. Git-historiek is niet
 gelezen; "het oude `legen.py`" is het huidige `legen.py`.
 
-**Bestaat nog niet:** `robot_scripts/robot.py`, `archive/v1/`, de blokmappen (`kleur/`, `rand/`, `grijpen/`,
+**Verhuisd:** alle scripts en `LEES MIJ.md` staan nu in `robot_scripts/archive/v1/` (met `git mv`). In
+`robot_scripts/` blijven alleen `parameters.py` en `grijp_pose.json`. Paden in deze inventaris verwijzen naar de
+bestandsnamen van vóór de verhuizing. Zie §7 voor wat daardoor tijdelijk niet werkt.
+
+**Bestond niet bij het schrijven van deze inventaris:** `robot_scripts/robot.py`, `archive/v1/`, de blokmappen (`kleur/`, `rand/`, `grijpen/`,
 `legen/`, `zoeken/`), `legen_pose.json`, `kalibratie.json`.
 
 ---
@@ -246,3 +250,20 @@ Dit staat niet in de code.
 **Niet overnemen** (eenmalige afstelscripts; de uitkomst staat al in `grijp_pose.json` en `parameters.py`):
 `houding_zoeken.py`, `stap_proberen.py`, `achter_strekken.py`, `houding_lezen.py`, `skill_test.py`.
 Naar `archive/v1/` zodra die map er is.
+
+---
+
+## 7. Tijdelijk kapot door de verhuizing naar archive/v1/
+
+Bekend en aanvaard; het wordt in de volgende stap opgelost.
+
+| Wat | Waarom | Gevolg |
+|---|---|---|
+| ▶ Run in het tabblad Python scripts | `control_panel/app/main_script.py:17` wijst naar `robot_scripts/hoofdalgoritme.py`, dat nu in `archive/v1/` staat | Run geeft de melding dat het bestand ontbreekt |
+| Broncode tonen in het tabblad (`/api/main?source=true`) | zelfde pad | geen broncode, fout bij ophalen |
+| `tests/test_main_script.py::EndpointTest::test_the_tab_shows_the_main_algorithm` | leest `MAIN_SCRIPT` | faalt |
+| `tests/test_main_script.py::AlgorithmTest` (2 tests) | `setUpClass` doet `import hoofdalgoritme` uit `robot_scripts` | falen |
+| Scripts in `archive/v1/` zelf | `import parameters as P` zoekt `parameters.py` in dezelfde map, die staat nu een map hoger | niet te draaien zonder aanpassing; archief is alleen om uit over te nemen |
+
+Blijft werken: `RelayTest`, `RunTest` en de overige endpoint-tests (gebruiken tijdelijke scripts), `test_panel.py`
+(tijdelijke `parameters.py`), en `camera.py` (leest `CAMERA_BRON` uit `parameters.py`, dat blijft staan).
