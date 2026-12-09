@@ -7,6 +7,7 @@ const percent = v => `${v}%`;
 // scale: the slider shows value * scale. Areas are parts of the whole picture, shown in hundredths of a percent.
 const SLIDERS = [
   {key: 'arm', label: 'Armhoek (°)', min: -90, max: 90, show: v => `${v}`},
+  {key: 'nader_arm', label: 'Nader-armhoek (°, naderhouding: lager dan armhoek)', min: -90, max: 90, show: v => `${v}`},
   {key: 'zone', label: 'Kijkzone (% van onder)', min: 10, max: 100, scale: 100, show: percent},
   {key: 'scheiding', label: 'Scheiding ver/dicht (% van de zone, van boven)', min: 5, max: 95, scale: 100, show: percent},
   {key: 'soepeler', label: 'Ver: S en V min zoveel lager', min: 0, max: 100, show: v => `${v}`},
@@ -16,11 +17,16 @@ const SLIDERS = [
   {key: 'dilateer', label: 'Dicht: ruisfilter dilatatie', min: 0, max: 5, show: v => `${v}`},
   {key: 'ver_erode', label: 'Ver: ruisfilter (0 = uit)', min: 0, max: 5, show: v => `${v}`},
   {key: 'masker', label: 'Maskers tonen in het script', check: true},
+  {key: 'doellijn', label: 'Doellijn (% van boven; onderrand van een blokje vlak voor de klauw)', min: 5, max: 99, scale: 100, show: percent},
+  {key: 'doellijn_marge', label: 'Doellijn: marge (% van de beeldhoogte)', min: 0, max: 20, scale: 100, show: percent},
 ];
-let values = {arm: -25, zone: 0.6, scheiding: 0.5, soepeler: 20, min_ver: 0.0004, min_dicht: 0.002,
-              erode: 1, dilateer: 1, ver_erode: 0, masker: true};
+let values = {arm: -25, nader_arm: -20, zone: 0.6, scheiding: 0.5, soepeler: 20, min_ver: 0.0004, min_dicht: 0.002,
+              erode: 1, dilateer: 1, ver_erode: 0, masker: true,
+              doellijn: 0.8, doellijn_marge: 0.03};
 let timer = null;
-let moveNext = false;
+let busy = false;       // a slider is being dragged or a change is not handed over yet: do not overwrite the values
+let moveNext = false;   // false, or the name of the slider whose angle the arm goes to ('arm' or 'nader_arm')
+const MOVES = ['arm', 'nader_arm'];
 
 function status(text, error = false) {
   $('zoekStatus').textContent = text;
@@ -46,18 +52,39 @@ function drawLines() {
   const top = image.offsetTop + image.offsetHeight * (1 - values.zone);
   $('zoekLijn').style.top = `${top}px`;
   $('zoekScheiding').style.top = `${top + image.offsetHeight * values.zone * values.scheiding}px`;
+  // The blue target line (the block's bottom edge is kept here by the arm) and the grey zone where the claw always is.
+  const target = $('doelLijn');
+  target.hidden = image.hidden || !image.offsetWidth;
+  if (target.hidden) return;
+  Object.assign(target.style, {left: `${image.offsetLeft}px`, width: `${image.offsetWidth}px`, top: `${image.offsetTop + image.offsetHeight * values.doellijn}px`});
+}
+
+// A script (blokje_volgen.py) can set values: fetch them every 2 s, unless a slider is being used.
+async function refresh() {
+  if (busy || document.hidden) return;
+  try {
+    const now = await json('/api/zoek');
+    if (busy || JSON.stringify(now) === JSON.stringify(values)) return;
+    values = now;
+    build();
+    drawLines();
+    status('Bijgewerkt door een script. Klik op Opslaan om ze in parameters.py te zetten.');
+  } catch (error) { /* the next round tries again */ }
 }
 
 function push(move) {
-  moveNext = moveNext || move;
+  busy = true;
+  moveNext = move || moveNext;
   clearTimeout(timer);
   timer = setTimeout(async () => {
+    timer = null;
     const body = {values, move: moveNext};
     moveNext = false;
     try {
       const answer = await json('/api/zoek', body);
       status(body.move ? (answer.moved ? 'Doorgegeven; de arm beweegt.' : 'Doorgegeven (de Bittle is niet verbonden: de arm beweegt niet).') : 'Doorgegeven: het script gebruikt dit bij de volgende foto.');
     } catch (error) { status(`Niet doorgegeven: ${error.message}`, true); }
+    busy = false;
   }, 120);   // not faster than this: every arm move is a Bluetooth command
 }
 
@@ -70,11 +97,13 @@ function build() {
       : {type: 'range', min: item.min, max: item.max, step: 1, value: Math.round(values[item.key] * (item.scale || 1))});
     const output = document.createElement('output');
     if (!item.check) output.textContent = item.show(input.value);
+    input.addEventListener('pointerdown', () => { busy = true; });
+    input.addEventListener('pointerup', () => { if (!timer) busy = false; });
     input.addEventListener('input', () => {
       values[item.key] = item.check ? input.checked : Number(input.value) / (item.scale || 1);
       if (!item.check) output.textContent = item.show(input.value);
       drawLines();
-      push(item.key === 'arm');
+      push(MOVES.includes(item.key) ? item.key : false);
     });
     label.append(Object.assign(document.createElement('span'), {textContent: item.label}), input, output);
     return label;
@@ -104,4 +133,5 @@ export async function startZoekzone() {
   } catch (error) { status(`Zoekhouding kon niet laden: ${error.message}`, true); }
   build();
   drawLines();
+  setInterval(refresh, 2000);
 }

@@ -8,6 +8,11 @@ zelf een Bluetooth- of cameraverbinding, alles loopt via het paneel.
 Bewegen
   rechtstaan()          kup, wacht tot hij staat
   zoekhouding()         rechtstaan + arm naar ZOEK_ARMHOEK (camera kijkt schuin naar de mat)
+  naderhouding()        rechtstaan + arm naar NADER_ARMHOEK (lager: de camera ziet een blokje vlak voor de klauw)
+  zie_blokje(kleur)     foto + zoek_blokje: Zicht met alles waarop nader_blokje beslist (ook voor het beeld en de uitleg)
+  nader_blokje(kleur, zicht=None)   te ver weg (onderrand boven de DOELLIJN) en recht voor hem: een stukje vooruit wandelen (de arm blijft staan);
+                        geeft Volg(richting, op_lijn, afstand, onderrand, vooruit).
+  grijpklaar(stand)     True als het blokje in het midden ligt en de onderrand op de doellijn (binnen de marge)
   stil()                kbalance (stilstaan)
   vooruit(seconden)     wandelen, daarna stil()
   draai_links(seconden) draaien op de plaats, daarna stil()
@@ -28,6 +33,7 @@ Lezen
   foto(bewaar=None)     een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/ (bewaar=False: niet)
   kleurgrenzen()        de HSV-grenzen van de schuifjes in het tabblad Camera, op dit moment
   zoekinstellingen()    alle schuifjes van Zoekhouding en zones (kijkzone, scheiding ver/dicht, min. oppervlak, ruisfilter)
+  zoek_instellen(**w)   zet schuifjes van Zoekhouding en zones (bv. doellijn=0.77); Opslaan in het paneel zet ze in parameters.py
   kijkzone()            deel van het beeld (onder->boven) dat doorzocht wordt, zoals het schuifje nu staat
   camera_instellen(**w) camera aanpassen, bv. brightness=1, aec=0, aec_value=300, awb=0
                         (opgeslagen waarden: P.CAMERA_INSTELLINGEN; het paneel zet ze terug bij Connect)
@@ -44,6 +50,7 @@ Dit is een hulpbestand, geen script: het staat niet in de lijst van het paneel.
 import json
 import os
 import time
+from collections import namedtuple
 import urllib.error
 import urllib.request
 
@@ -107,7 +114,88 @@ def zoekhouding():
     """Rechtstaan met de arm op P.ZOEK_ARMHOEK: de camera kijkt schuin naar de mat vóór de robot.
     Gebruikt de schuifwaarde van het paneel als die er is (tabblad Camera > Zoekhouding), anders P.ZOEK_ARMHOEK."""
     rechtstaan()
-    stuur(f"i {P.ARM} {_vraag('/api/zoek')['arm']}", P.ZOEK_ARM_WACHT)
+    hoek = _vraag('/api/zoek')['arm']
+    stuur(f"i {P.ARM} {hoek}", P.ZOEK_ARM_WACHT)
+
+
+def naderhouding():
+    """Rechtstaan met de arm op NADER_ARMHOEK (lager dan ZOEK_ARMHOEK): de camera kijkt schuin naar beneden en een blokje
+    vlak voor de klauw is nog in beeld. Gebruikt de schuifwaarde van het paneel (tabblad Camera > Zoekhouding en zones)."""
+    rechtstaan()
+    hoek = _vraag('/api/zoek')['nader_arm']
+    stuur(f"i {P.ARM} {hoek}", P.ZOEK_ARM_WACHT)
+
+
+Volg = namedtuple("Volg", "richting op_lijn afstand onderrand vooruit", defaults=(0.0,))
+Zicht = namedtuple("Zicht", "kleur beeld w grenzen vlekken vlek richting afstand onderrand")
+
+
+def plek_t_o_v_lijn(onderrand, w):
+    """"op" / "te ver" / "te dichtbij": waar de onderrand (0 = boven, 1 = onder) van een blokje ligt ten opzichte van de DOELLIJN
+    (w = zoekinstellingen(), binnen w['doellijn_marge'] telt als op de lijn). De camera staat vast (arm op NADER_ARMHOEK), dus de plek in het
+    beeld is de afstand: een blokje hoger in het beeld ligt verder weg."""
+    fout = onderrand - w["doellijn"]
+    return "op" if abs(fout) <= w["doellijn_marge"] else "te ver" if fout < 0 else "te dichtbij"
+
+
+def kies_vlek(vlekken, kleur):
+    """De beste vlek van 'kleur' uit zoek_blokje.vind_vlekken: dicht wint boven ver, daarbinnen de grootste. None als er geen is."""
+    eigen = [v for v in vlekken if v[0] == kleur]
+    return max(eigen, key=lambda v: (v[5] == "dicht", v[3] * v[4])) if eigen else None
+
+
+def zie_blokje(kleur, beeld=None):
+    """Neem een foto (of gebruik 'beeld') en zoek het blokje van 'kleur' met zoek_blokje.vind_vlekken en de schuifjes van het paneel.
+    Geeft Zicht(kleur, beeld, w, grenzen, vlekken, vlek, richting, afstand, onderrand): alles waarop nader_blokje beslist. Teken en print
+    uit deze Zicht, dan toont het beeld precies wat de beslissing gebruikt. vlek = de gekozen vlek (dicht wint, dan de grootste)
+    of None; richting "links"/"midden"/"rechts"; afstand "dicht"/"ver"; onderrand = onderkant van het kader (0 = boven, 1 = onder).
+    De kleur wordt getrimd en in kleine letters gezet; een onbekende kleur stopt met een duidelijke melding (niet stilletjes 'niets gezien')."""
+    import sys
+    kleurmap = os.path.join(P.MAP, "kleur")
+    if kleurmap not in sys.path:
+        sys.path.append(kleurmap)
+    import zoek_blokje   # pas hier: zoek_blokje importeert zelf robot
+    grenzen = kleurgrenzen() or P.KLEURGRENZEN
+    naam = str(kleur).strip().lower()
+    if naam not in grenzen:
+        raise SystemExit(f"Onbekende kleur {kleur!r}. Kies uit: {', '.join(grenzen)}.")
+    w = zoekinstellingen()
+    if beeld is None:
+        beeld = foto(bewaar=False)
+    hoogte, breedte = beeld.shape[:2]
+    vlekken = zoek_blokje.vind_vlekken(beeld, grenzen, w)
+    vlek = kies_vlek(vlekken, naam)
+    if vlek is None:
+        return Zicht(naam, beeld, w, grenzen, vlekken, None, None, None, None)
+    _, x, y, b, h, afstand = vlek
+    midden = (x + b / 2) / breedte
+    richting = "links" if midden < 0.5 - P.MIDDEN_MARGE else "rechts" if midden > 0.5 + P.MIDDEN_MARGE else "midden"
+    return Zicht(naam, beeld, w, grenzen, vlekken, vlek, richting, afstand, (y + h) / hoogte)
+
+
+def nader_blokje(kleur, zicht=None, lopen=True):
+    """Zoek het blokje van 'kleur' (zie_blokje; geef een Zicht mee als je die al hebt, dan wordt niet nog een foto genomen en beslist hij op
+    PRECIES dat resultaat). Ligt het nog te ver (onderrand boven de DOELLIJN) en recht voor de robot, dan wandelt hij P.NADER_VOORUIT s
+    vooruit (de arm blijft op NADER_ARMHOEK). Daarna kun je een nieuwe foto nemen. Roep eerst naderhouding() aan.
+    Geeft Volg(richting, op_lijn, afstand, onderrand, vooruit): "links"/"midden"/"rechts" (None = niets gezien), of de onderrand binnen de
+    marge van de doellijn ligt, "dicht"/"ver"/None, de onderrand van het kader en hoeveel seconden hij net vooruit liep.
+    lopen=False: alleen kijken en beoordelen, hij loopt niet (bv. om te testen terwijl je het blokje met de hand schuift).
+    Gebruik grijpklaar() om te weten of hij kan grijpen."""
+    z = zicht if zicht is not None else zie_blokje(kleur)
+    if z.vlek is None:
+        return Volg(None, False, None, None)
+    plek = plek_t_o_v_lijn(z.onderrand, z.w)
+    if lopen and plek == "te ver" and z.richting == "midden":
+        vooruit(P.NADER_VOORUIT)
+        time.sleep(P.NADER_WACHT)
+        return Volg(z.richting, False, z.afstand, z.onderrand, P.NADER_VOORUIT)
+    return Volg(z.richting, plek == "op", z.afstand, z.onderrand)
+
+
+def grijpklaar(stand):
+    """True als hij kan grijpen: 'stand' (uitvoer van nader_blokje) ligt in het midden en de onderrand van het blokje op de doellijn
+    (binnen DOELLIJN_MARGE; de schuifjes in tabblad Camera > Zoekhouding en zones)."""
+    return bool(stand.op_lijn and stand.richting == "midden")
 
 
 def stil():
@@ -394,10 +482,20 @@ def kleurgrenzen():
 
 def zoekinstellingen():
     """Alle schuifjes van het blok Zoekhouding en zones, zoals ze nu staan:
-    {arm, zone, scheiding, min_ver, min_dicht, soepeler, erode, dilateer, ver_erode, masker}.
-    Opgeslagen waarden: P.ZOEK_ARMHOEK, KIJKZONE, ZONE_SCHEIDING, MIN_OPPERVLAK_VER, MIN_OPPERVLAK_DICHT, VER_SOEPELER,
-    RUIS_ERODE, RUIS_DILATEER, RUIS_VER_ERODE, MASKER_TOON."""
+    {arm, nader_arm, zone, scheiding, min_ver, min_dicht, soepeler, erode, dilateer, ver_erode, masker, doellijn, doellijn_marge}.
+    Opgeslagen waarden: P.ZOEK_ARMHOEK, NADER_ARMHOEK, KIJKZONE, ZONE_SCHEIDING, MIN_OPPERVLAK_VER, MIN_OPPERVLAK_DICHT, VER_SOEPELER,
+    RUIS_ERODE, RUIS_DILATEER, RUIS_VER_ERODE, MASKER_TOON, DOELLIJN, DOELLIJN_MARGE."""
     return _vraag("/api/zoek")
+
+
+def zoek_instellen(**waarden):
+    """Zet 1 of meer schuifjes van tabblad Camera > Zoekhouding en zones, bv. zoek_instellen(doellijn=0.77). De rest blijft zoals het is.
+    Het tabblad ververst zichzelf; Opslaan zet ze in parameters.py. Geeft alle waarden."""
+    nu = zoekinstellingen()
+    onbekend = [naam for naam in waarden if naam not in nu]
+    if onbekend:
+        raise SystemExit(f"Onbekend schuifje: {', '.join(onbekend)}. Kies uit: {', '.join(nu)}.")
+    return _vraag("/api/zoek", {"values": {**nu, **waarden}})
 
 
 def kijkzone():

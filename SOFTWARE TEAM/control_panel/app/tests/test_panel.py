@@ -1,4 +1,4 @@
-"""Checks for the four-tab control panel and its Camera tab."""
+﻿"""Checks for the four-tab control panel and its Camera tab."""
 import gzip
 import json
 import re
@@ -251,7 +251,13 @@ class ZoekzoneTest(unittest.TestCase):
             self.assertFalse(answer['moved'])   # no robot connected in this test
             self.assertEqual(client.get('/api/zoek').json(), changed)
             self.assertEqual(client.post('/api/zoek', json={'values': {**changed, 'arm': 500}}).status_code, 400)
+            self.assertEqual(client.post('/api/zoek', json={'values': {**changed, 'nader_arm': -30}, 'move': 'nader_arm'}).json()['nader_arm'], -30)
+            self.assertEqual(client.post('/api/zoek', json={'values': {**changed, 'nader_arm': 95}}).status_code, 400)
             server.zoek_live = zoekzone.Live()   # the test must not leave its slider values behind
+
+    def test_nader_arm_is_lower_than_the_search_arm(self):
+        real = zoekzone.saved()
+        self.assertLess(real['nader_arm'], real['arm'])
 
 
 class GrijpzoneTest(unittest.TestCase):
@@ -309,6 +315,157 @@ class GrijpzoneTest(unittest.TestCase):
         for key in grijpzone.FIELDS:
             self.assertIn(f"key: '{key}'", script)
 
+
+class VolgenTest(unittest.TestCase):
+    """robot.nader_blokje / grijpklaar, and blokje_volgen.py, without a robot."""
+    W = {**zoekzone.DEFAULT, 'doellijn': 0.8, 'doellijn_marge': 0.03}
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        root = grijpzone.PARAMETERS.parent
+        sys.path[:0] = [str(root), str(root / 'grijpen'), str(root / 'kleur')]
+        try:
+            import robot
+            import zoek_blokje
+            cls.robot, cls.finder = robot, zoek_blokje
+            spec = importlib.util.spec_from_file_location('blokje_volgen', root / 'grijpen' / 'blokje_volgen.py')
+            cls.script = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.script)
+        finally:
+            del sys.path[:3]
+
+    def test_position_against_the_line(self):
+        plek = self.robot.plek_t_o_v_lijn
+        self.assertEqual(plek(0.95, self.W), 'te dichtbij')
+        self.assertEqual(plek(0.60, self.W), 'te ver')
+        self.assertEqual(plek(0.81, self.W), 'op')
+        self.assertEqual(plek(0.78, self.W), 'op')     # inside the margin
+
+    def test_grijpklaar_needs_the_line_and_the_middle(self):
+        Volg, klaar = self.robot.Volg, self.robot.grijpklaar
+        self.assertTrue(klaar(Volg('midden', True, 'dicht', 0.8)))
+        self.assertTrue(klaar(Volg('midden', True, 'ver', 0.8)))        # the line decides, not the ver/dicht label
+        self.assertFalse(klaar(Volg('links', True, 'dicht', 0.8)))
+        self.assertFalse(klaar(Volg('midden', False, 'dicht', 0.6)))
+        self.assertFalse(klaar(Volg(None, False, None, None)))
+    def test_best_blob_is_close_and_big(self):
+        vlekken = [('rood', 0, 0, 50, 50, 'ver'), ('rood', 0, 0, 10, 10, 'dicht'), ('rood', 0, 0, 20, 20, 'dicht'), ('blauw', 0, 0, 99, 99, 'dicht')]
+        self.assertEqual(self.robot.kies_vlek(vlekken, 'rood'), ('rood', 0, 0, 20, 20, 'dicht'))
+        self.assertIsNone(self.robot.kies_vlek(vlekken, 'groen'))
+
+    def fake_robot(self, image, inst):
+        """robot.py talking to nothing: the photo, the sliders and the colour limits are given; the walks are collected."""
+        from unittest import mock
+        limits = {k: [(tuple(a), tuple(b)) for a, b in v] for k, v in kleuren.saved_limits().items()}
+        walks = []
+        patches = [mock.patch.object(self.robot, 'foto', lambda bewaar=None: image.copy()),
+                   mock.patch.object(self.robot, 'zoekinstellingen', lambda: dict(inst)),
+                   mock.patch.object(self.robot, 'kleurgrenzen', lambda: limits),
+                   mock.patch.object(self.robot, 'vooruit', lambda seconden: walks.append(seconden)),
+                   mock.patch.object(self.robot.time, 'sleep', lambda seconden: None)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return walks
+
+    @staticmethod
+    def red_block(top=150, bottom=190, left=100):
+        import numpy
+        image = numpy.full((200, 300, 3), 128, numpy.uint8)
+        image[top:bottom, left:left + 60] = (0, 0, 255)
+        return image
+
+    def test_picture_and_decision_use_the_same_result(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25, 'doellijn': 0.8}
+        walks = self.fake_robot(self.red_block(), inst)
+        zicht = self.robot.zie_blokje(' Rood ')            # spelling, capitals and spaces
+        self.assertEqual((zicht.kleur, zicht.afstand, zicht.richting), ('rood', 'dicht', 'midden'))
+        self.assertAlmostEqual(zicht.onderrand, 0.95)
+        stand = self.robot.nader_blokje('rood', zicht)     # decides on exactly this result
+        self.assertEqual((stand.afstand, stand.op_lijn, stand.vooruit, walks), ('dicht', False, 0.0, []))   # too close: no walking
+        picture = self.script.teken_volgen(zicht)
+        self.assertEqual(picture.shape, zicht.beeld.shape)
+        text = self.script.uitleg(zicht, stand, False, 1)
+        self.assertIn("gevonden=True, afstand='dicht', richting='midden'", text)
+        self.assertIn('GEKOZEN', text)
+        self.assertIn('te dichtbij', text)
+
+    def test_a_block_that_is_too_far_makes_the_robot_walk_forward(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25, 'doellijn': 0.8}
+        walks = self.fake_robot(self.red_block(100, 120), inst)             # bottom edge at 0.60: too far
+        stand = self.robot.nader_blokje('rood')
+        self.assertEqual((stand.op_lijn, stand.vooruit, walks), (False, self.robot.P.NADER_VOORUIT, [self.robot.P.NADER_VOORUIT]))
+        text = self.script.uitleg(self.robot.zie_blokje('rood'), stand, False, 1)
+        self.assertIn('nog te ver weg', text)
+        self.assertIn('vooruit gelopen', text)
+        walks.clear()
+        self.robot.nader_blokje('rood', lopen=False)                         # testing: he only looks
+        self.assertEqual(walks, [])
+
+    def test_a_block_to_the_side_is_not_walked_to(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25, 'doellijn': 0.8}
+        walks = self.fake_robot(self.red_block(100, 120, left=10), inst)
+        zicht = self.robot.zie_blokje('rood')
+        stand = self.robot.nader_blokje('rood', zicht)
+        self.assertEqual((zicht.richting, stand.vooruit, walks), ('links', 0.0, []))
+        self.assertIn('hij loopt alleen als het in het midden ligt', self.script.uitleg(zicht, stand, False, 1))
+
+    def test_a_block_on_the_line_is_grijpklaar(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25, 'doellijn': 0.95}
+        walks = self.fake_robot(self.red_block(), inst)
+        stand = self.robot.nader_blokje('rood')
+        self.assertTrue(stand.op_lijn and self.robot.grijpklaar(stand))
+        self.assertEqual(walks, [])
+
+    def test_a_far_labelled_block_still_gets_a_reason(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.9, 'doellijn': 0.8}   # the dividing line lies BELOW the block
+        self.fake_robot(self.red_block(), inst)
+        zicht = self.robot.zie_blokje('rood')
+        self.assertEqual(zicht.afstand, 'ver')
+        text = self.script.uitleg(zicht, self.robot.nader_blokje('rood', zicht), False, 1)
+        self.assertIn('VERRE helft', text)    # the dicht pass found it: the reason says why it did not count as dicht
+        self.assertIn('AFGEKEURD', text)
+    def test_rejected_blobs_have_a_reason(self):
+        import numpy
+        image = self.red_block()
+        image[10:20, 10:20] = (0, 0, 255)                       # a block above the viewing zone
+        inst = {**zoekzone.DEFAULT, 'zone': 0.6, 'scheiding': 0.25}
+        limits = {k: [(tuple(a), tuple(b)) for a, b in v] for k, v in kleuren.saved_limits().items()}
+        rows = [r for r in self.finder.beoordeel_vlekken(image, limits, inst, alles=True) if r[0] == 'rood']
+        reasons = ' | '.join(r[7] or 'ok' for r in rows)
+        self.assertIn('boven de kijkzone', reasons)
+        self.assertIn('ok', reasons)
+        tiny = {**inst, 'min_dicht': 0.01, 'min_ver': 0.01}
+        rows = [r for r in self.finder.beoordeel_vlekken(self.red_block(150, 156), limits, tiny, alles=True) if r[0] == 'rood']
+        self.assertTrue(rows and all(r[7] and r[7].startswith('te klein') for r in rows))
+        self.assertEqual(self.finder.vind_vlekken(self.red_block(150, 156), limits, tiny), [])
+        # vind_vlekken is exactly the approved part of beoordeel_vlekken
+        inst2 = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25}
+        self.assertEqual(self.finder.vind_vlekken(image, limits, inst2),
+                         [r[:6] for r in self.finder.beoordeel_vlekken(image, limits, inst2, alles=True) if r[7] is None])
+
+    def test_unknown_colour_stops_with_a_message(self):
+        self.fake_robot(self.red_block(), {**zoekzone.DEFAULT, 'zone': 1.0})
+        with self.assertRaises(SystemExit) as error:
+            self.robot.zie_blokje('roze')
+        self.assertIn("'roze'", str(error.exception))
+        self.assertIn('rood', str(error.exception))
+    def test_settings_are_checked(self):
+        for bad in ({'doellijn': 1.0}, {'doellijn_marge': 0.5}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                zoekzone.clean({**zoekzone.DEFAULT, **bad})
+
+    def test_script_and_page(self):
+        self.assertEqual(self.script.NODIG, ['robot', 'camera'])
+        self.assertTrue(self.script.__doc__.strip())
+        html = (PANEL / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('id="doelLijn"', html)
+        js = (PANEL / 'zoekzone.js').read_text(encoding='utf-8')
+        for key in zoekzone.FIELDS:
+            self.assertIn(f"key: '{key}'", js)
+        for name in ('nader_blokje', 'grijpklaar', 'naderhouding', 'zoek_instellen'):
+            self.assertIn(name + '(', self.robot.__doc__)
 
 class GrijpBewegingTest(unittest.TestCase):
     """robot.py: the four phases of the own grab movement, tested without a robot (the commands are collected)."""

@@ -971,11 +971,13 @@ def zoek_get():
 
 @app.post('/api/zoek')
 def zoek_set(body: dict):
-    """Set the sliders' values; with move=true the arm goes to the new angle at once (when the robot is connected)."""
+    """Set the sliders' values; with move the arm goes to the new angle at once (when the robot is connected).
+    move = "arm", or "nader_arm" (which slider's angle), or true (= "arm")."""
     values = zoek_live.set(body.get('values'))
     moved = False
-    if body.get('move') and relay.status()['robot_connected']:
-        relay.send(f"i {ARM_JOINT} {values['arm']}")
+    key = 'arm' if body.get('move') is True else body.get('move')
+    if key in ('arm', 'nader_arm') and relay.status()['robot_connected']:
+        relay.send(f"i {ARM_JOINT} {values[key]}")
         moved = True
     return {**values, 'moved': moved}
 

@@ -3,7 +3,8 @@
 Each value has a key (used by the panel and by robot.zoekinstellingen()), the name it has in parameters.py,
 its kind, range and default:
   arm        ZOEK_ARMHOEK         joint 1 (arm) angle in degrees
-  zone       KIJKZONE             part of the picture that is searched, from the bottom up
+  nader_arm  NADER_ARMHOEK        arm angle of robot.naderhouding() (lower than arm: the camera looks down at a block right in front of the claw)
+  zone       KIJKZONE            part of the picture that is searched, from the bottom up
   scheiding  ZONE_SCHEIDING       dividing line between VER (top) and DICHT (bottom), as part of the zone from the top
   min_ver    MIN_OPPERVLAK_VER    smallest blob in VER, as part of the whole picture
   min_dicht  MIN_OPPERVLAK_DICHT  smallest blob in DICHT
@@ -11,6 +12,8 @@ its kind, range and default:
   erode, dilateer  RUIS_ERODE, RUIS_DILATEER   noise filter in DICHT
   ver_erode  RUIS_VER_ERODE       noise filter in VER (erode and dilate this often)
   masker     MASKER_TOON          show the colour masks in kleur_afstellen.py
+  doellijn   DOELLIJN             height in the picture (from the top) where the block's bottom edge lies when it is right in front of the claw (robot.nader_blokje, grijpklaar)
+  doellijn_marge DOELLIJN_MARGE   the block counts as "on the line" within this part of the picture height
 The sliders change `Live`; robot.zoekhouding() and kleur_afstellen.py ask for it. Opslaan writes the lines to parameters.py.
 """
 import ast
@@ -22,6 +25,7 @@ PARAMETERS = Path(__file__).resolve().parents[2] / 'robot_scripts' / 'parameters
 # key: (name in parameters.py, kind, minimum, maximum, decimals, default)
 FIELDS = {
     'arm': ('ZOEK_ARMHOEK', int, -90, 90, 0, -25),
+    'nader_arm': ('NADER_ARMHOEK', int, -90, 90, 0, -20),
     'zone': ('KIJKZONE', float, 0.1, 1.0, 2, 0.6),
     'scheiding': ('ZONE_SCHEIDING', float, 0.05, 0.95, 2, 0.5),
     'min_ver': ('MIN_OPPERVLAK_VER', float, 0.00005, 0.01, 5, 0.0004),
@@ -31,6 +35,8 @@ FIELDS = {
     'dilateer': ('RUIS_DILATEER', int, 0, 5, 0, 1),
     'ver_erode': ('RUIS_VER_ERODE', int, 0, 5, 0, 0),
     'masker': ('MASKER_TOON', bool, 0, 1, 0, True),
+    'doellijn': ('DOELLIJN', float, 0.05, 0.99, 2, 0.8),
+    'doellijn_marge': ('DOELLIJN_MARGE', float, 0.0, 0.2, 2, 0.03),
 }
 DEFAULT = {key: field[5] for key, field in FIELDS.items()}
 
@@ -53,7 +59,8 @@ def clean(values):
     missing = [key for key in FIELDS if key not in values]
     if missing:
         raise ValueError(f'Missing: {", ".join(missing)}.')
-    return {key: _one(key, values[key]) for key in FIELDS}
+    values = {key: _one(key, values[key]) for key in FIELDS}
+    return values
 
 
 def _assignments(tree):

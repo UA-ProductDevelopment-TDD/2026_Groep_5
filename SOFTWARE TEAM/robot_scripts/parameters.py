@@ -132,6 +132,8 @@ CAMERA_BEELDHOEK = 60       # (M) graden van links naar rechts in beeld
 # Vaste zoekhouding (robot.zoekhouding()): rechtstaan, arm op ZOEK_ARMHOEK, camera kijkt schuin naar de mat vóór hem.
 # Afstellen: tabblad Camera > Zoekhouding (schuifjes) > Opslaan.
 ZOEK_ARMHOEK = 3   # tabblad Camera > Zoekhouding en zones > Opslaan
+# Naderhouding (robot.naderhouding()): rechtstaan, arm lager dan ZOEK_ARMHOEK: de camera kijkt schuin naar beneden en een blokje vlak voor de klauw is nog in beeld.
+NADER_ARMHOEK = -21   # tabblad Camera > Zoekhouding en zones > Opslaan
 KIJKZONE = 1.0   # tabblad Camera > Zoekhouding en zones > Opslaan
 KIJKZONE_LIJN_KLEUR = (0, 212, 255)   # BGR, geel: de lijn van de kijkzone op het beeld
 # Twee zones binnen de kijkzone: VER (bovenaan, onzeker = hint) en DICHT (onderaan, zeker).
@@ -200,6 +202,15 @@ KLAUWZONE_BOVEN = 0.5   # tabblad Camera > Grijpbeweging > Opslaan
 KLAUWZONE_RECHTS = 0.7   # tabblad Camera > Grijpbeweging > Opslaan
 KLAUWZONE_ONDER = 0.95   # tabblad Camera > Grijpbeweging > Opslaan
 KLAUW_MIN_OPPERVLAK = 300   # tabblad Camera > Grijpbeweging > Opslaan
+# Blokje benaderen (grijpen/blokje_volgen.py, robot.nader_blokje). De arm blijft op NADER_ARMHOEK (lager kan hij niet): de plek van het blokje in het beeld is de afstand.
+# DOELLIJN: de hoogte in het beeld (0 = boven, 1 = onder) waarop de onderrand van het blokje ligt als het goed voor de klauw ligt. Alles met "Opslaan" staat als schuifje in tabblad Camera > Zoekhouding en zones.
+DOELLIJN = 0.76   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELLIJN_MARGE = 0.03   # tabblad Camera > Zoekhouding en zones > Opslaan
+NADER_VOORUIT = 0.5       # (V) s vooruit wandelen als het blokje nog te ver ligt, dan een nieuwe foto
+NADER_WACHT = 0.5         # (V) s wachten na het stilstaan voor de foto (de camera wiebelt nog)
+VOLG_STABIEL = 4           # (V) zoveel beelden na elkaar op de doellijn = het blokje ligt goed (afstellen)
+VOLG_MAX_TIJD = 30         # (V) s, daarna geeft het afstellen op
+DOELLIJN_KLEUR = (255, 128, 0)   # BGR, blauw: de doellijn op het beeld
 KLAUWZONE_KLEUR_OK, KLAUWZONE_KLEUR_FOUT = (0, 200, 0), (0, 0, 255)   # BGR: kader van de KLAUWZONE als er wel / niet een blokje in zit
 KLAUW_CONTROLE_WACHT = 0.5  # (V) s wachten na het dichtknijpen, voor "f" gestuurd wordt
 KLAUW_F_STROOM = 1.0        # (V) s alle regels verzamelen na "f" (kopregel "0 1 2 ..." en rijen servohoeken, zoals archive/v1/arm.py: 0,8 s)
