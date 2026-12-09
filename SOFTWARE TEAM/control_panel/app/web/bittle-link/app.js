@@ -68,6 +68,9 @@ if (window.parent !== window && window.parent.location.pathname === '/panel') {
   const report = () => fetch('/api/robot/state', {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({connected: link.connected, transport: link.status().transport || null})}).catch(() => {});
   link.addEventListener('state', report);
+  // Python scripts read the servo angles (lees_hoeken): pass on each j answer the robot gives.
+  link.addEventListener('joints', ({detail}) => fetch('/api/robot/joints', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({angles: detail.angles})}).catch(() => {}));
   setInterval(report, 2000);
   report();
   (async function relay() {

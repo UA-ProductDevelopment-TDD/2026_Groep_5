@@ -4,14 +4,16 @@ rem The first time it installs everything it needs into SOFTWARE TEAM\control_pa
 title Bittle X+Arm control panel
 cd /d "%~dp0SOFTWARE TEAM\control_panel"
 if not exist ".venv\Scripts\python.exe" goto setup
-".venv\Scripts\python.exe" -c "import pybullet" >nul 2>&1 || goto setup
+rem Every start checks app\requirements.txt against .venv; anything missing or changed is installed by Setup.
+".venv\Scripts\python.exe" app\install.py --check || goto setup
 goto start
 
 :setup
-echo First start: installing the control panel. This takes a few minutes and needs the internet.
+echo Installing or updating the control panel's packages. This can take a few minutes and needs the internet.
 rem Setup ends with "pause"; reading from nul lets it go on by itself.
 call "launchers\windows\Setup.cmd" < nul
-if not exist ".venv\Scripts\python.exe" (
+".venv\Scripts\python.exe" app\install.py --check >nul 2>&1
+if errorlevel 1 (
   echo.
   echo Installing did not finish. Read the messages above, fix what they say, then double-click this file again.
   pause

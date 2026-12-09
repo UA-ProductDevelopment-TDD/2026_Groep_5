@@ -23,7 +23,7 @@ from motion_export import build_motion, firmware_skill, python_motion, python_sc
 from scripting import ScriptRunner, validate_scripts
 import skills
 import camera
-from main_script import MainScript, RobotRelay
+from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
 
 sim = None
@@ -822,19 +822,26 @@ def camera_address(text: str = ''):
     return {**camera.addresses(source), 'from_parameters': not text}
 
 
-# Python scripts tab: the team's main algorithm, linked to the Robot tab's Bluetooth and the Camera tab's camera.
+# Python scripts tab: the team's scripts, linked to the Robot tab's Bluetooth and the Camera tab's camera.
 relay = RobotRelay()
 main_script = MainScript(relay)
 
 
+@app.get('/api/robot-scripts')
+def scripts_list():
+    """(/api/scripts is the Studio's own code panel.) Every script in robot_scripts and its subfolders (not archive/, parameters.py, robot.py), per folder."""
+    return {'groups': list_scripts(main_script.root)}
+
+
 @app.get('/api/main')
-def main_status(after: int = 0, source: bool = False):
-    return {**main_script.status(after), **relay.status(), **({'source': main_script.source()} if source else {})}
+def main_status(after: int = 0, script: str = ''):
+    """Output and connections; with `script`, also what must be connected before that script can run."""
+    return {**main_script.status(after), **relay.status(), **({'blocked': main_script.blocked(script)} if script else {})}
 
 
 @app.post('/api/main/run')
-def main_run(request: Request):
-    main_script.run(str(request.base_url).rstrip('/'))
+def main_run(request: Request, body: dict):
+    main_script.run(str(request.base_url).rstrip('/'), body.get('script', ''))
     return main_script.status()
 
 
@@ -861,6 +868,46 @@ def robot_outbox(after: int = 0):
 def robot_state(body: dict):
     relay.report(body.get('connected'), body.get('transport'))
     return relay.status()
+
+
+@app.post('/api/robot/joints')
+def robot_joints_report(body: dict):
+    """The Robot tab passes on the 16 servo angles the robot just reported (answer to j)."""
+    return relay.report_joints(body.get('angles'))
+
+
+@app.get('/api/robot/joints')
+def robot_joints():
+    return relay.joints
+
+
+@app.post('/api/main/image')
+async def main_image(request: Request):
+    """A picture (JPEG or PNG bytes) from the running script, shown in the Python scripts output."""
+    return {'n': main_script.add_image(await request.body())}
+
+
+@app.get('/api/main/image/{number}')
+def main_image_get(number: int):
+    kind, data = main_script.image(number)
+    return Response(data, media_type=kind, headers={'Cache-Control': 'no-store'})
+
+
+@app.post('/api/main/ask')
+def main_ask(body: dict):
+    return {'id': main_script.ask(body.get('text', ''))}
+
+
+@app.get('/api/main/answer')
+def main_answer_get(id: int):
+    answer = main_script.answer_for(id)
+    return {'answered': answer is not None, 'answer': answer}
+
+
+@app.post('/api/main/answer')
+def main_answer(body: dict):
+    main_script.answer(body.get('text', ''))
+    return main_script.status()
 
 
 @app.post('/api/camera/connected')

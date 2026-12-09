@@ -1,5 +1,6 @@
 """Install Bittle Studio on Windows, macOS or Linux (called by the Setup launchers): create .venv, install the
 Python packages and the 3D viewer library. Run again after getting a new version, it installs whatever changed.
+`install.py --check` (run with the .venv Python) only checks app/requirements.txt against what is installed.
 
 The Setup launchers run this with their own Python from .tools (see app/setup-versions.txt); only the standard library
 is used here. pybullet comes ready-made from this project's GitHub release (app/pybullet-wheels.json, built by
@@ -155,7 +156,36 @@ def viewer_library():
     stamp.write_text(entry['version'])
 
 
+def requirements_problems():
+    """What in app/requirements.txt is missing from, or has another version in, the Python running this script."""
+    from importlib import metadata
+    problems = []
+    for line in (APP / 'requirements.txt').read_text(encoding='utf-8').splitlines():
+        line = line.split('#')[0].strip()
+        if not line:
+            continue
+        name, _, wanted = line.partition('==')
+        try:
+            found = metadata.version(name.strip())
+        except metadata.PackageNotFoundError:
+            problems.append(f'{name.strip()} is not installed')
+            continue
+        if wanted and found != wanted.strip():
+            problems.append(f'{name.strip()} is {found}, wanted {wanted.strip()}')
+    return problems
+
+
+def check():
+    """--check: run with the .venv Python by the launchers; exit code 1 when Setup must run (again)."""
+    problems = requirements_problems()
+    for problem in problems:
+        print(f'  - {problem}')
+    sys.exit(1 if problems else 0)
+
+
 def main():
+    if sys.argv[1:] == ['--check']:
+        check()
     python_packages()
     viewer_library()
     (ROOT / 'saved-motions').mkdir(exist_ok=True)

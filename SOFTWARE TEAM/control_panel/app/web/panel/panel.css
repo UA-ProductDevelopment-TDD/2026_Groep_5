@@ -41,6 +41,9 @@ main { flex: 1; max-width: none; margin: 0; padding: 0; min-height: 0; }
 .scripts-bar { display: flex; gap: 10px; align-items: center; }
 .scripts-bar > div { flex: 1; }
 .scripts-bar h2 { margin: 0; font-size: 16px; }
+.script-pick { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.script-pick select { flex: 1; max-width: 420px; font: inherit; color: var(--text); background: #0d151c; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+#scriptRun:disabled, #scriptStop:disabled { opacity: .45; cursor: not-allowed; }
 .scripts-bar p { margin: 2px 0 0; }
 .light { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .light::before { content: '●'; margin-right: 6px; color: #6b3f3b; }
@@ -50,4 +53,8 @@ main { flex: 1; max-width: none; margin: 0; padding: 0; min-height: 0; }
 .scripts-body section { display: flex; flex-direction: column; min-height: 0; }
 .scripts-body h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .scripts-body pre { flex: 1; margin: 0; overflow: auto; background: #0d151c; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.45; white-space: pre; }
-.scripts-body .output { white-space: pre-wrap; }
+.scripts-body .output, .scripts-body #scriptDoc { white-space: pre-wrap; }
+.scripts-body .output img { display: block; max-width: 100%; margin: 6px 0; border-radius: 4px; }
+.scripts-body .answer { display: flex; gap: 8px; margin-top: 8px; }
+.scripts-body .answer input { flex: 1; min-width: 0; }
+.scripts-body .answer.waiting input { outline: 2px solid #e0a030; }

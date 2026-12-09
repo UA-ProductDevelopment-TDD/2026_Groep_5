@@ -1,0 +1,201 @@
+"""
+robot.py  -  de enige verbinding met de robot en de camera voor alle scripts
+============================================================================
+Scripts starten vanuit het control panel (tabblad Python scripts, ▶ Run). Het paneel geeft zijn adres mee in
+PANEEL_URL. De Bluetooth-verbinding zit in het tabblad Robot, de camera in het tabblad Camera: scripts maken dus nooit
+zelf een Bluetooth- of cameraverbinding, alles loopt via het paneel.
+
+Bewegen
+  rechtstaan()          kup, wacht tot hij staat
+  stil()                kbalance (stilstaan)
+  vooruit(seconden)     wandelen, daarna stil()
+  draai_links(seconden) draaien op de plaats, daarna stil()
+  draai_rechts(seconden)
+  zitten()              de Petoi-skill uit parameters.ZIT_SKILL
+  skill(naam, wacht)    een ingebouwde Petoi-skill uit petoi_skills.json, bv. "sit" of "ksit"
+  stuur(cmd, wacht=0)   1 los OpenCat-commando (bv. "i 2 40"), daarna 'wacht' seconden wachten
+
+Lezen
+  lees_hoeken()         lijst van 16 servohoeken (index = servonummer), zoals de Bittle ze meldt na "j"
+  klauwhoek()           de hoek van de klauw (joint 2)
+  foto()                een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/
+
+Paneel
+  toon(beeld)           een afbeelding tonen in OUTPUT (OpenCV-beeld, JPEG/PNG-bytes of bestandspad)
+  vraag(tekst)          wacht op een antwoord dat je typt in het invoerveld onder OUTPUT
+
+  controleer(robot, camera)   stopt met een duidelijke uitleg als wat het script nodig heeft niet verbonden is
+
+Dit is een hulpbestand, geen script: het staat niet in de lijst van het paneel.
+"""
+import json
+import os
+import time
+import urllib.error
+import urllib.request
+
+import parameters as P
+
+PANEEL = os.environ.get("PANEEL_URL", "http://127.0.0.1:8765")
+
+
+# ------------------------------------------------------------------ verbinding met het paneel
+def _verzoek(pad, data=None, ruw=None, type="application/json"):
+    """Praat met het paneel. data = JSON-bericht (POST), ruw = bytes (POST). Geeft de bytes van het antwoord."""
+    if ruw is not None:
+        inhoud = ruw
+    elif data is not None:
+        inhoud = json.dumps(data).encode()
+    else:
+        inhoud = None
+    verzoek = urllib.request.Request(PANEEL + pad, method="GET" if inhoud is None else "POST", data=inhoud,
+                                     headers={"Content-Type": type})
+    try:
+        with urllib.request.urlopen(verzoek, timeout=P.PANEEL_TIMEOUT) as antwoord:
+            return antwoord.read()
+    except urllib.error.HTTPError as fout:
+        try:
+            uitleg = json.loads(fout.read()).get("detail", "")
+        except ValueError:
+            uitleg = ""
+        raise SystemExit(f"Paneel: {uitleg or fout}")
+    except urllib.error.URLError:
+        raise SystemExit(f"Het bedieningspaneel antwoordt niet op {PANEEL}. Start het met 'Start control panel.cmd'.")
+
+
+def _vraag(pad, data=None):
+    return json.loads(_verzoek(pad, data))
+
+
+def controleer(robot=True, camera=False):
+    """Stopt met een duidelijke uitleg als de robot of de camera niet verbonden is."""
+    status = _vraag("/api/main")
+    if robot and not status["robot_connected"]:
+        raise SystemExit("Eerst tabblad Robot > Connect Bittle, en dan opnieuw ▶.")
+    if camera and not status["camera"]:
+        raise SystemExit("Eerst tabblad Camera > Connect, en dan opnieuw ▶.")
+
+
+# ------------------------------------------------------------------ bewegen
+def stuur(cmd, wacht=0.0):
+    """Stuur 1 OpenCat-commando en wacht daarna 'wacht' seconden."""
+    print("  >", cmd, flush=True)
+    _vraag("/api/robot/send", {"command": cmd})
+    if wacht:
+        time.sleep(wacht)
+
+
+def rechtstaan():
+    """Laat de Bittle rechtstaan (kup) en wacht tot hij staat."""
+    stuur(P.CMD_RECHT, P.WACHT_NA_KUP)
+
+
+def stil():
+    """Laat de Bittle stilstaan (kbalance)."""
+    stuur(P.CMD_STIL, P.PAUZE_NA_STOP)
+
+
+def _gang(cmd, seconden):
+    stuur(cmd, max(0.0, float(seconden)))
+    stil()
+
+
+def vooruit(seconden):
+    """Wandel 'seconden' seconden vooruit en blijf dan stilstaan."""
+    _gang(P.CMD_VOORUIT, seconden)
+
+
+def draai_links(seconden):
+    """Draai 'seconden' seconden naar links op de plaats en blijf dan stilstaan."""
+    _gang(P.CMD_LINKS, seconden)
+
+
+def draai_rechts(seconden):
+    """Draai 'seconden' seconden naar rechts op de plaats en blijf dan stilstaan."""
+    _gang(P.CMD_RECHTS, seconden)
+
+
+def _skills():
+    try:
+        with open(P.SKILLS_BESTAND, encoding="utf-8") as bestand:
+            return json.load(bestand)["skills"]
+    except (OSError, ValueError, KeyError):
+        raise SystemExit(f"Kan de Petoi-skills niet lezen uit {P.SKILLS_BESTAND}.")
+
+
+def skill(naam, wacht=None):
+    """Speel een ingebouwde Petoi-skill (naam uit petoi_skills.json, met of zonder voorloop-k: "sit" of "ksit")."""
+    lijst = _skills()
+    kort = naam if naam in lijst else naam[1:] if naam.startswith("k") and naam[1:] in lijst else None
+    if kort is None:
+        raise SystemExit(f"Onbekende skill '{naam}'. Kies uit: {', '.join(sorted(lijst))}.")
+    stuur("k" + kort, P.SKILL_WACHT if wacht is None else wacht)
+
+
+def zitten():
+    """Laat de Bittle zitten."""
+    skill(P.ZIT_SKILL, P.ZIT_WACHT)
+
+
+# ------------------------------------------------------------------ lezen
+def lees_hoeken():
+    """De 16 servohoeken (lijst, index = servonummer), zoals de Bittle ze meldt na P.HOEKEN_CMD."""
+    voor = _vraag("/api/robot/joints")["n"]
+    stuur(P.HOEKEN_CMD)
+    einde = time.time() + P.HOEKEN_WACHT
+    while time.time() < einde:
+        nu = _vraag("/api/robot/joints")
+        if nu["n"] > voor:
+            return nu["angles"]
+        time.sleep(0.1)
+    raise SystemExit(f"De Bittle antwoordde niet op '{P.HOEKEN_CMD}' binnen {P.HOEKEN_WACHT:g} s.")
+
+
+def klauwhoek():
+    """De hoek van de klauw in graden."""
+    return lees_hoeken()[P.KLAUW_JOINT]
+
+
+def foto():
+    """Neem een foto met de camera uit het tabblad Camera. Geeft een OpenCV-beeld (BGR); bij P.FOTO_BEWAREN ook bewaard."""
+    import cv2
+    import numpy
+    jpeg = _verzoek("/api/camera/photo")
+    if P.FOTO_BEWAREN:
+        os.makedirs(P.FOTO_MAP, exist_ok=True)
+        pad = os.path.join(P.FOTO_MAP, time.strftime("foto_%Y%m%d_%H%M%S.jpg"))
+        with open(pad, "wb") as bestand:
+            bestand.write(jpeg)
+    beeld = cv2.imdecode(numpy.frombuffer(jpeg, numpy.uint8), cv2.IMREAD_COLOR)
+    if beeld is None:
+        raise SystemExit("De camera stuurde geen bruikbare foto.")
+    return beeld
+
+
+# ------------------------------------------------------------------ paneel
+def toon(beeld):
+    """Toon een afbeelding in OUTPUT: OpenCV-beeld, JPEG/PNG-bytes of het pad naar een afbeelding."""
+    if isinstance(beeld, (str, os.PathLike)):
+        with open(beeld, "rb") as bestand:
+            data = bestand.read()
+    elif isinstance(beeld, (bytes, bytearray)):
+        data = bytes(beeld)
+    else:
+        import cv2
+        gelukt, gecodeerd = cv2.imencode(".jpg", beeld)
+        if not gelukt:
+            raise SystemExit("toon(): dit beeld kan niet getoond worden.")
+        data = gecodeerd.tobytes()
+    if len(data) > P.BEELD_MAX_BYTES:
+        raise SystemExit(f"toon(): de afbeelding is groter dan {P.BEELD_MAX_BYTES} bytes.")
+    _verzoek("/api/main/image", ruw=data, type="application/octet-stream")
+
+
+def vraag(tekst):
+    """Stel een vraag in OUTPUT en wacht op het antwoord dat je typt in het invoerveld eronder. Geeft de tekst terug."""
+    nummer = _vraag("/api/main/ask", {"text": tekst})["id"]
+    while True:
+        antwoord = _vraag(f"/api/main/answer?id={nummer}")
+        if antwoord["answered"]:
+            return antwoord["answer"]
+        time.sleep(P.VRAAG_POLL)

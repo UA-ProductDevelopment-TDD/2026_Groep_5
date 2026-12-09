@@ -42,6 +42,21 @@ CMD_STIL = "kbalance"       # (A) stilstaan
 CMD_RECHT = "kup"           # rechtstaan
 CMD_RUST = "d"              # servo's uit (op het einde)
 PAUZE_NA_STOP = 0.5         # (V) stabiel staan na elke beweging
+WACHT_NA_KUP = 2.0          # (V) s wachten tot hij rechtstaat na "kup" (test_paneel.py)
+SKILL_WACHT = 2.0           # (V) s wachten na skill(naam) tot de skill klaar is (skill(naam, wacht=...) kan anders)
+ZIT_SKILL = "sit"           # (A) Petoi-skill voor zitten (naam in petoi_skills.json)
+ZIT_WACHT = 2.0             # (V) s wachten tot hij zit
+
+# ============================================================ PANEEL (robot.py)
+PANEEL_TIMEOUT = 15         # (V) s wachten op een antwoord van het paneel
+HOEKEN_WACHT = 3.0          # (V) s wachten op het antwoord van de Bittle na "j" (lees_hoeken)
+HOEKEN_CMD = "j"            # (A) "j" = laatst bevolen hoeken. "f" = echte servohoeken (moet je dan zelf met "j" afsluiten)
+KLAUW_JOINT = 2             # (A) joint van de klauw in de hoekenlijst
+VRAAG_POLL = 0.3            # (V) s tussen het kijken of het antwoord getypt is
+FOTO_BEWAREN = True         # (V) elke foto() ook bewaren in FOTO_MAP
+BEELD_MAX_BYTES = 5_000_000 # (V) grootste afbeelding die toon() naar het paneel stuurt
+TEST_BEWEEG_TIJD = 1.0      # (V) s dat test_basis.py vooruit wandelt en draait
+TEST_SKILL = "balance"      # (V) skill die test_basis.py via skill() speelt
 
 # ============================================================ MAT (zie "De mat" in het overzicht)
 # Oorsprong (0,0) = binnenkant van de linker onderhoek van de tape. x naar rechts, y naar boven.
@@ -185,6 +200,7 @@ KALIBRATIE_BESTAND = _os.path.join(MAP, "kalibratie.json")
 LOGBOEK = _os.path.join(MAP, "logboek.txt")
 GRIJP_POSE_BESTAND = _os.path.join(MAP, "grijp_pose.json")   # kameel-houding uit grijp_afstellen.py
 FOTO_MAP = _os.path.join(MAP, "fotos")
+SKILLS_BESTAND = _os.path.normpath(_os.path.join(MAP, "..", "control_panel", "app", "petoi_skills.json"))
 # Laatste meting van jullie (Arm hoek test/kalibratie.json, kwkF): 16,8 cm/s, 27 graden/s.
 # kalibratie.py overschrijft dit met een nieuwe meting op de echte mat.
 STANDAARD_KALIBRATIE = {"snelheid": 0.168, "draai_links": 27.0, "draai_rechts": 27.0, "afwijking": 0.0}
