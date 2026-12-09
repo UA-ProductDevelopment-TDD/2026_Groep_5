@@ -20,6 +20,8 @@ STOP_COMMAND = 'kbalance'
 ROBOT_SEEN_S = 3.0
 # While a script runs, the connections it needs (NODIG) are checked this often; a lost one stops the script.
 WATCH_S = 0.5
+# The biggest picture a script may show in the output.
+MAX_IMAGE_BYTES = 5_000_000
 
 # What the tab lists: every .py in robot_scripts and its subfolders, except these.
 SKIP_DIRS = {'archive', '__pycache__'}
@@ -110,6 +112,14 @@ class RobotRelay:
         self.transport = None
         self.last_poll = 0.0
         self.camera = None          # {'host', 'stream', 'control'} while the Camera tab is connected
+        self.joints = {'n': 0, 'angles': None}   # the latest 16 servo angles the robot reported (n counts the reports)
+
+    def report_joints(self, angles):
+        if not isinstance(angles, list) or len(angles) != 16 or not all(isinstance(a, int) and not isinstance(a, bool) for a in angles):
+            raise ValueError('Expected 16 whole-number servo angles.')
+        with self.lock:
+            self.joints = {'n': self.joints['n'] + 1, 'angles': angles}
+            return self.joints
 
     def send(self, command):
         command = str(command).strip()
@@ -151,11 +161,70 @@ class MainScript:
         self.line_no = 0
         self.started = None
         self.exit_code = None
+        self.images = {}            # line number -> (media type, bytes) of the pictures shown in the output
+        self.question = None        # {'id', 'text', 'answer'} while a script waits for a typed answer
+        self.question_id = 0
 
-    def _log(self, text):
+    def _log(self, text, image=None):
         with self.lock:
             self.line_no += 1
-            self.lines.append({'n': self.line_no, 'text': text.rstrip('\n')[:2000]})
+            line = {'n': self.line_no, 'text': text.rstrip('\n')[:2000]}
+            if image:
+                line['image'] = f'/api/main/image/{self.line_no}'
+                self.images[self.line_no] = image
+            self.lines.append(line)
+            for n in [n for n in self.images if n <= self.line_no - self.lines.maxlen]:
+                del self.images[n]
+            return self.line_no
+
+    def add_image(self, data):
+        """A picture from the running script, shown in the output. Returns its line number."""
+        if not self.running():
+            raise ValueError('Er draait geen script.')
+        if len(data) > MAX_IMAGE_BYTES:
+            raise ValueError('De afbeelding is te groot.')
+        kind = 'image/jpeg' if data[:2] == b'\xff\xd8' else 'image/png' if data[:8] == b'\x89PNG\r\n\x1a\n' else None
+        if kind is None:
+            raise ValueError('Alleen JPEG of PNG.')
+        return self._log('', image=(kind, data))
+
+    def image(self, number):
+        with self.lock:
+            if number not in self.images:
+                raise ValueError('Die afbeelding is er niet meer.')
+            return self.images[number]
+
+    def ask(self, text):
+        """A running script asks the user something; the panel shows an input box until it is answered."""
+        text = str(text).strip()[:500]
+        if not self.running():
+            raise ValueError('Er draait geen script.')
+        if not text:
+            raise ValueError('Stel een vraag met tekst.')
+        with self.lock:
+            self.question_id += 1
+            self.question = {'id': self.question_id, 'text': text, 'answer': None}
+            number = self.question_id
+        self._log('? ' + text)
+        return number
+
+    def answer(self, text):
+        with self.lock:
+            if self.question is None or self.question['answer'] is not None:
+                raise ValueError('Het script wacht op geen antwoord.')
+            self.question['answer'] = str(text)[:500]
+        self._log('→ ' + str(text)[:500])
+
+    def answer_for(self, question_id):
+        """None while not answered; the typed text when it is."""
+        with self.lock:
+            if self.question is None or self.question['id'] != question_id:
+                raise ValueError('Die vraag bestaat niet meer.')
+            return self.question['answer']
+
+    def _no_question(self):
+        with self.lock:
+            self.question = None
 
     def running(self):
         return self.process is not None and self.process.poll() is None
@@ -172,7 +241,10 @@ class MainScript:
         blocked = blocked_text(info['needs'], self.relay.status())
         if blocked:
             raise ValueError(blocked + '.')
-        self.lines.clear()
+        with self.lock:
+            self.lines.clear()
+            self.images.clear()
+            self.question = None
         self.script = info['id']
         self._log(f'▶ {info["name"]} gestart')
         env = {**os.environ, 'PANEEL_URL': server_url, 'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1',
@@ -189,6 +261,7 @@ class MainScript:
             self._log(line)
         code = process.wait()
         self.exit_code = code
+        self._no_question()
         self._log(f'■ {name} afgelopen' + ('' if code == 0 else f' met exit code {code}'))
         self.relay.send(STOP_COMMAND)
 
@@ -214,4 +287,6 @@ class MainScript:
     def status(self, after=0):
         with self.lock:
             lines = [line for line in self.lines if line['n'] > after]
-        return {'script': self.script, 'running': self.running(), 'exit_code': self.exit_code, 'lines': lines}
+            asking = self.question['text'] if self.question and self.question['answer'] is None else None
+        return {'script': self.script, 'running': self.running(), 'exit_code': self.exit_code, 'lines': lines,
+                'question': asking if self.running() else None}

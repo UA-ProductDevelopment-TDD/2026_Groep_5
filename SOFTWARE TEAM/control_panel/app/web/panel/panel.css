@@ -54,3 +54,7 @@ main { flex: 1; max-width: none; margin: 0; padding: 0; min-height: 0; }
 .scripts-body h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .scripts-body pre { flex: 1; margin: 0; overflow: auto; background: #0d151c; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 12px; line-height: 1.45; white-space: pre; }
 .scripts-body .output, .scripts-body #scriptDoc { white-space: pre-wrap; }
+.scripts-body .output img { display: block; max-width: 100%; margin: 6px 0; border-radius: 4px; }
+.scripts-body .answer { display: flex; gap: 8px; margin-top: 8px; }
+.scripts-body .answer input { flex: 1; min-width: 0; }
+.scripts-body .answer.waiting input { outline: 2px solid #e0a030; }

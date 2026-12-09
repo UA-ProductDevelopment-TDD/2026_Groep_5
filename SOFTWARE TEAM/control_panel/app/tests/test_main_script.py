@@ -76,6 +76,19 @@ class EndpointTest(unittest.TestCase):
         self.c.post('/api/camera/connected', json={'address': None})
         self.assertIsNone(self.c.get('/api/main').json()['camera'])
 
+    def test_servo_angles_pass_through_the_panel(self):
+        self.assertEqual(self.c.get('/api/robot/joints').json(), {'n': 0, 'angles': None})
+        angles = list(range(16))
+        self.assertEqual(self.c.post('/api/robot/joints', json={'angles': angles}).json(), {'n': 1, 'angles': angles})
+        self.assertEqual(self.c.get('/api/robot/joints').json()['n'], 1)
+        for bad in (None, [1, 2, 3], ['a'] * 16, [1.5] * 16):
+            self.assertEqual(self.c.post('/api/robot/joints', json={'angles': bad}).status_code, 400, bad)
+
+    def test_picture_and_question_need_a_running_script(self):
+        self.assertEqual(self.c.post('/api/main/image', content=b'\xff\xd8x').status_code, 400)
+        self.assertEqual(self.c.post('/api/main/ask', json={'text': 'Hoi?'}).status_code, 400)
+        self.assertEqual(self.c.post('/api/main/answer', json={'text': 'ja'}).status_code, 400)
+
     def test_the_tab_lists_the_scripts_and_what_blocks_them(self):
         listing = self.c.get('/api/robot-scripts').json()['groups']
         ids = [s['id'] for g in listing for s in g['scripts']]
@@ -182,6 +195,33 @@ class RunTest(unittest.TestCase):
         self.assertIn('■ gestopt vanuit het bedieningspaneel', [line['text'] for line in runner.status()['lines']])
         self.assertEqual(relay.take(0)[0][-1]['command'], 'kbalance')
 
+    def test_a_script_can_show_pictures_and_ask_questions(self):
+        root = make_root({'main.py': 'NODIG = []\nimport time\ntime.sleep(60)\n'})
+        runner = main_script.MainScript(main_script.RobotRelay(), root, sys.executable)
+        runner.run('http://127.0.0.1:9', 'main.py')
+        try:
+            jpeg = b'\xff\xd8 fake \xff\xd9'
+            number = runner.add_image(jpeg)
+            line = [l for l in runner.status()['lines'] if l.get('image')][0]
+            self.assertEqual((line['n'], line['image']), (number, f'/api/main/image/{number}'))
+            self.assertEqual(runner.image(number), ('image/jpeg', jpeg))
+            with self.assertRaises(ValueError):
+                runner.add_image(b'geen afbeelding')
+            self.assertIsNone(runner.status()['question'])
+            question = runner.ask('Welke kleur?')
+            self.assertEqual(runner.status()['question'], 'Welke kleur?')
+            self.assertIsNone(runner.answer_for(question))
+            runner.answer('rood')
+            self.assertEqual(runner.answer_for(question), 'rood')
+            self.assertIsNone(runner.status()['question'])
+            with self.assertRaises(ValueError):
+                runner.answer('nog eens')
+            texts = [l['text'] for l in runner.status()['lines']]
+            self.assertIn('? Welke kleur?', texts)
+            self.assertIn('→ rood', texts)
+        finally:
+            runner.stop()
+
     def test_errors_show_in_the_output(self):
         runner, _ = self.run_script('NODIG = []\nraise SystemExit("De robot is niet verbonden")\n')
         texts = [line['text'] for line in runner.status()['lines']]
@@ -239,6 +279,46 @@ class RunTest(unittest.TestCase):
             self.wait_until_ended(runner)
         self.assertIn('klaar', [line['text'] for line in runner.status()['lines']])
         self.assertEqual(runner.status()['exit_code'], 0)
+
+
+class RobotModuleTest(unittest.TestCase):
+    """robot_scripts/robot.py against a pretend panel."""
+
+    def setUp(self):
+        sys.path.insert(0, str(main_script.ROBOT_SCRIPTS))
+        import robot
+        self.robot = robot
+        self.sent = []
+        self.addCleanup(sys.path.remove, str(main_script.ROBOT_SCRIPTS))
+
+    def test_skill_accepts_names_with_or_without_k_and_refuses_unknown_ones(self):
+        with mock.patch.object(self.robot, '_vraag', side_effect=lambda pad, data=None: self.sent.append(data)), \
+             mock.patch.object(self.robot.time, 'sleep'):
+            self.robot.skill('sit')
+            self.robot.skill('ksit')
+            self.robot.zitten()
+            self.assertEqual(self.sent, [{'command': 'ksit'}] * 3)
+            with self.assertRaises(SystemExit):
+                self.robot.skill('bestaatniet')
+
+    def test_moves_end_with_stil(self):
+        with mock.patch.object(self.robot, '_vraag', side_effect=lambda pad, data=None: self.sent.append(data['command'])), \
+             mock.patch.object(self.robot.time, 'sleep'):
+            self.robot.vooruit(1); self.robot.draai_links(1); self.robot.draai_rechts(1); self.robot.rechtstaan()
+        self.assertEqual(self.sent, ['kwkF', 'kbalance', 'kvtL', 'kbalance', 'kvtR', 'kbalance', 'kup'])
+
+    def test_hoeken_wait_for_a_new_report(self):
+        antwoorden = iter([{'n': 4, 'angles': [0] * 16}, {'n': 4, 'angles': [0] * 16}, {'n': 5, 'angles': list(range(16))}])
+        def vraag(pad, data=None):
+            return {'n': 0} if data else next(antwoorden)
+        with mock.patch.object(self.robot, '_vraag', side_effect=vraag), mock.patch.object(self.robot.time, 'sleep'):
+            self.assertEqual(self.robot.klauwhoek(), 2)
+
+    def test_vraag_waits_until_the_answer_is_typed(self):
+        antwoorden = iter([{'id': 3}, {'answered': False}, {'answered': True, 'answer': 'blauw'}])
+        with mock.patch.object(self.robot, '_vraag', side_effect=lambda pad, data=None: next(antwoorden)), \
+             mock.patch.object(self.robot.time, 'sleep'):
+            self.assertEqual(self.robot.vraag('Kleur?'), 'blauw')
 
 
 if __name__ == '__main__':

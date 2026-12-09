@@ -870,6 +870,46 @@ def robot_state(body: dict):
     return relay.status()
 
 
+@app.post('/api/robot/joints')
+def robot_joints_report(body: dict):
+    """The Robot tab passes on the 16 servo angles the robot just reported (answer to j)."""
+    return relay.report_joints(body.get('angles'))
+
+
+@app.get('/api/robot/joints')
+def robot_joints():
+    return relay.joints
+
+
+@app.post('/api/main/image')
+async def main_image(request: Request):
+    """A picture (JPEG or PNG bytes) from the running script, shown in the Python scripts output."""
+    return {'n': main_script.add_image(await request.body())}
+
+
+@app.get('/api/main/image/{number}')
+def main_image_get(number: int):
+    kind, data = main_script.image(number)
+    return Response(data, media_type=kind, headers={'Cache-Control': 'no-store'})
+
+
+@app.post('/api/main/ask')
+def main_ask(body: dict):
+    return {'id': main_script.ask(body.get('text', ''))}
+
+
+@app.get('/api/main/answer')
+def main_answer_get(id: int):
+    answer = main_script.answer_for(id)
+    return {'answered': answer is not None, 'answer': answer}
+
+
+@app.post('/api/main/answer')
+def main_answer(body: dict):
+    main_script.answer(body.get('text', ''))
+    return main_script.status()
+
+
 @app.post('/api/camera/connected')
 def camera_connected(body: dict):
     """The Camera tab says which camera it shows (or none), so scripts take their photos from the same one."""

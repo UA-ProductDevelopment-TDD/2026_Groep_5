@@ -63,7 +63,12 @@
       <p class="status" id="scriptStatus"></p>
       <div class="scripts-body">
         <section><h3>Uitleg</h3><pre class="code" id="scriptDoc">Laden…</pre></section>
-        <section><h3>Output</h3><pre class="output" id="scriptOutput"></pre></section>
+        <section><h3>Output</h3><pre class="output" id="scriptOutput"></pre>
+          <form class="answer" id="scriptAnswerForm" autocomplete="off">
+            <input id="scriptAnswer" placeholder="Het script wacht niet op een antwoord" aria-label="Antwoord voor het script" disabled>
+            <button class="primary" id="scriptAnswerSend" disabled>Stuur</button>
+          </form>
+        </section>
       </div>
       <p class="note">Kies een script. ▶ Run werkt pas als wat het script nodig heeft (<code>NODIG</code>: robot en/of camera) verbonden is. Het script stuurt zijn commando's via de verbinding van het tabblad Robot en neemt foto's van de camera. ■ Stop beëindigt het en stuurt <code>kbalance</code>; valt een nodige verbinding weg tijdens het runnen, dan gebeurt dat vanzelf. De lijst wordt opnieuw geladen als je dit tabblad opent of op ▶ drukt.</p>
     </div>

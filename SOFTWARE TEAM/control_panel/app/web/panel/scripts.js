@@ -2,7 +2,7 @@
 // ▶ stays grey until what the script needs (NODIG: robot and/or camera) is connected; the server streams the output
 // and stops the script (and sends kbalance) when a connection it needs drops.
 const $ = id => document.getElementById(id);
-let after = 0, running = false, scripts = new Map(), blocked = '', problem = '';
+let after = 0, running = false, asking = false, scripts = new Map(), blocked = '', problem = '';
 
 function status(text, error = false) {
   $('scriptStatus').textContent = text;
@@ -42,11 +42,38 @@ function show(data) {
   if ('blocked' in data) blocked = data.blocked;
   if (data.lines.length) {
     const output = $('scriptOutput'), atEnd = output.scrollTop + output.clientHeight >= output.scrollHeight - 4;
-    output.textContent += data.lines.map(line => line.text).join('\n') + '\n';
+    for (const line of data.lines) {
+      if (line.image) {
+        const picture = new Image();
+        picture.alt = 'Afbeelding van het script';
+        picture.src = line.image;
+        output.append(picture);
+        if (atEnd) picture.onload = () => { output.scrollTop = output.scrollHeight; };
+      } else output.append(line.text + '\n');
+    }
     after = data.lines.at(-1).n;
     if (atEnd) output.scrollTop = output.scrollHeight;
   }
+  showQuestion(data.question);
   refreshButtons();
+}
+
+// A script that called vraag(): the input box under the output opens until the answer is sent.
+function showQuestion(text) {
+  const waiting = Boolean(text);
+  $('scriptAnswer').disabled = $('scriptAnswerSend').disabled = !waiting;
+  $('scriptAnswerForm').classList.toggle('waiting', waiting);
+  $('scriptAnswer').placeholder = waiting ? text : 'Het script wacht niet op een antwoord';
+  if (waiting && !asking) $('scriptAnswer').focus();
+  if (!waiting) $('scriptAnswer').value = '';
+  asking = waiting;
+}
+
+async function answer(event) {
+  event.preventDefault();
+  try {
+    show(await call('/api/main/answer', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({text: $('scriptAnswer').value})}));
+  } catch (error) { problem = error.message; refreshButtons(); }
 }
 
 async function loadList() {
@@ -104,6 +131,7 @@ async function stop() {
 export function startScripts() {
   $('scriptRun').addEventListener('click', run);
   $('scriptStop').addEventListener('click', stop);
+  $('scriptAnswerForm').addEventListener('submit', answer);
   $('scriptSelect').addEventListener('change', () => { problem = ''; describe(); blocked = 'Even kijken…'; refreshButtons(); poll(false); });
   reload();
   poll();
