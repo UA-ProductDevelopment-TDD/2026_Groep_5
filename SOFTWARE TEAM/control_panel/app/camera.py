@@ -35,7 +35,7 @@ def addresses(text):
 
 # The settings the panel saves in parameters.py (CAMERA_INSTELLINGEN): firmware name -> (min, max).
 SAVED = {'brightness': (-2, 2), 'ae_level': (-2, 2), 'aec': (0, 1), 'aec_value': (0, 1200),
-         'contrast': (-2, 2), 'saturation': (-2, 2), 'awb': (0, 1)}
+         'contrast': (-2, 2), 'saturation': (-2, 2), 'awb': (0, 1), 'framesize': (0, 15), 'quality': (4, 63)}
 NAME = 'CAMERA_INSTELLINGEN'
 
 

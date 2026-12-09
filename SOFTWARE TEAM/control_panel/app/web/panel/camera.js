@@ -4,7 +4,9 @@ const $ = id => document.getElementById(id);
 let camera = null;      // {stream, control} while connected
 let settings = [];
 // The settings the Opslaan button keeps (the server accepts exactly these).
-const SAVED = ['brightness', 'ae_level', 'aec', 'aec_value', 'contrast', 'saturation', 'awb'];
+const SAVED = ['brightness', 'ae_level', 'aec', 'aec_value', 'contrast', 'saturation', 'awb', 'framesize', 'quality'];
+// Quick picks for the resolution: firmware framesize numbers (QVGA, VGA, SVGA).
+const RESOLUTIONS = [[6, '320×240'], [10, '640×480'], [11, '800×600']];
 
 function status(text, error = false) {
   $('cameraStatus').textContent = text;
@@ -40,6 +42,7 @@ function field(setting) {
 }
 
 function fill(state) {
+  for (const button of $('cameraResolutions').children) button.disabled = !camera;
   for (const input of document.querySelectorAll('#cameraSettings [data-var]')) {
     const value = state?.[input.dataset.var];
     input.disabled = !camera || value === undefined;
@@ -109,6 +112,7 @@ async function restoreSaved() {
       if (!response.ok) throw new Error(`the camera answered ${response.status} for ${name}`);
     }
     if (camera !== mine) return;
+    if ('framesize' in saved) reloadStream();   // a new resolution needs a fresh stream connection
     fill(await json(`${mine.control}/status`));
     status(`Connected to ${mine.host}. Saved settings restored (${names.length}).`);
   } catch (error) {
@@ -154,6 +158,16 @@ export async function startCamera() {
   try {
     settings = (await json('/web/panel/camera-settings.json')).settings;
     $('cameraSettings').replaceChildren(...settings.map(field));
+    $('cameraResolutions').replaceChildren(...RESOLUTIONS.map(([value, text]) => {
+      const button = Object.assign(document.createElement('button'), {type: 'button', textContent: text, disabled: true});
+      button.dataset.framesize = value;
+      button.addEventListener('click', async () => {
+        await send('framesize', value);
+        const select = document.querySelector('#cameraSettings [data-var="framesize"]');
+        if (select) select.value = value;
+      });
+      return button;
+    }));
     const fromParameters = await json('/api/camera/address');
     if (fromParameters.host) {
       $('cameraAddress').value = fromParameters.host;

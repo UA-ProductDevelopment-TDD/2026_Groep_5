@@ -20,7 +20,12 @@ main { flex: 1; max-width: none; margin: 0; padding: 0; min-height: 0; }
 .status { color: var(--muted); min-height: 1.4em; }
 .status.error { color: #f7a29b; }
 .picture { background: #0d151c; border: 1px solid var(--line); border-radius: 8px; min-height: 300px; display: grid; place-items: center; }
+.picture { position: relative; }
 .picture img { max-width: 100%; display: block; image-rendering: auto; }
+.zoek-lijn { position: absolute; height: 0; border-top: 2px dashed #ffd400; pointer-events: none; }
+.zoek-lijn.scheiding { border-top-color: #ff00ff; }
+.resolutions { display: flex; gap: 6px; flex-wrap: wrap; }
+#zoekSliders .setting { grid-template-columns: 1fr 140px 40px; }
 .picture [hidden] { display: none; }
 .picture p { color: var(--muted); }
 .note { color: var(--muted); font-size: 12px; }

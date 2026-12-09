@@ -24,8 +24,11 @@ from scripting import ScriptRunner, validate_scripts
 import skills
 import camera
 import kleuren
+import zoekzone
 from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
+
+ARM_JOINT = 1   # joint of the arm in OpenCat's "i <joint> <angle>" (P.ARM in parameters.py)
 
 sim = None
 runner = None
@@ -942,6 +945,33 @@ def kleur_opslaan(body: dict):
     """The Kleurgrenzen Opslaan button: write the limits into KLEURGRENZEN in parameters.py."""
     kleur_live.set(body.get('limits'))
     return {'limits': kleur_live.save()}
+
+
+zoek_live = zoekzone.Live()
+
+
+@app.get('/api/zoek')
+def zoek_get():
+    """The search posture the sliders show now: arm angle and viewing zone (robot.zoekhouding(), kleur_afstellen.py)."""
+    return zoek_live.get()
+
+
+@app.post('/api/zoek')
+def zoek_set(body: dict):
+    """Set the sliders' values; with move=true the arm goes to the new angle at once (when the robot is connected)."""
+    values = zoek_live.set(body.get('values'))
+    moved = False
+    if body.get('move') and relay.status()['robot_connected']:
+        relay.send(f"i {ARM_JOINT} {values['arm']}")
+        moved = True
+    return {**values, 'moved': moved}
+
+
+@app.post('/api/zoek/opslaan')
+def zoek_opslaan(body: dict):
+    """The Zoekhouding Opslaan button: write ZOEK_ARMHOEK and KIJKZONE into parameters.py."""
+    zoek_live.set(body.get('values'))
+    return zoek_live.save()
 
 
 @app.post('/api/camera/connected')

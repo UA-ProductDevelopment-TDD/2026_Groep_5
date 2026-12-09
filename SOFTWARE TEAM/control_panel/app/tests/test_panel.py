@@ -1,4 +1,4 @@
-"""Checks for the four-tab control panel and its Camera tab."""
+﻿"""Checks for the four-tab control panel and its Camera tab."""
 import gzip
 import json
 import re
@@ -13,6 +13,7 @@ import camera
 import engine
 import kleuren
 import server
+import zoekzone
 
 PANEL = engine.ROOT / 'web' / 'panel'
 FIRMWARE = engine.PROJECT.parent / 'camera_firmware'
@@ -113,23 +114,120 @@ class KleurGrenzenTest(unittest.TestCase):
             self.assertEqual(client.post('/api/kleur/grenzen', json={'limits': {'rood': []}}).status_code, 400)
             server.kleur_live = kleuren.Live()   # the test must not leave its slider values behind
 
-    def test_script_boxes_the_colours(self):
-        import numpy
+    @staticmethod
+    def load_script():
         sys.path.insert(0, str(kleuren.PARAMETERS.parent))
         try:
             import importlib.util
             spec = importlib.util.spec_from_file_location('kleur_afstellen', kleuren.PARAMETERS.parent / 'kleur' / 'kleur_afstellen.py')
             script = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(script)
+            return script
         finally:
             sys.path.remove(str(kleuren.PARAMETERS.parent))
-        image = numpy.full((200, 300, 3), 128, numpy.uint8)           # grey: no colour
-        image[20:60, 20:80] = (0, 0, 255)                              # red (BGR)
-        image[100:140, 150:200] = (110, 50, 30)                        # dark blue (the real limits want V <= 160)
-        image[150:152, 5:7] = (0, 0, 255)                              # a speck below MIN_DEEL
-        found = script.vind_blokjes(image, {k: [(tuple(a), tuple(b)) for a, b in v] for k, v in kleuren.saved_limits().items()})
-        self.assertEqual(sorted((c, x, y, w, h) for c, x, y, w, h in found), [('blauw', 150, 100, 50, 40), ('rood', 20, 20, 60, 40)])
-        self.assertEqual(script.NODIG, ['camera'])
+
+    @staticmethod
+    def limits():
+        return {k: [(tuple(a), tuple(b)) for a, b in v] for k, v in kleuren.saved_limits().items()}
+
+    @staticmethod
+    def picture():
+        """300x200, grey. With the default zones: viewing zone from y=80, line ver/dicht at y=140."""
+        import numpy
+        image = numpy.full((200, 300, 3), 128, numpy.uint8)
+        image[150:190, 20:80] = (0, 0, 255)       # a red block close by (dicht)
+        image[100:106, 200:208] = (0, 0, 255)     # a small red speck far away (ver)
+        image[160:166, 200:208] = (0, 0, 255)     # the same speck close by: too small for dicht
+        image[20:60, 20:80] = (0, 0, 255)         # red above the viewing zone
+        return image
+
+    def test_script_boxes_the_colours_per_zone(self):
+        script = self.load_script()
+        self.assertEqual(script.NODIG, ['robot', 'camera'])
+        inst = {**zoekzone.DEFAULT, 'soepeler': 20}
+        found = script.zoek_blokje(self.picture(), self.limits(), inst)
+        self.assertEqual(sorted(found), [('rood', 20, 150, 60, 40, 'dicht'), ('rood', 200, 100, 8, 6, 'ver')])
+        # Only the viewing zone is searched.
+        self.assertEqual(script.zone_lijnen(200, inst), (80, 140))
+        wide = script.zoek_blokje(self.picture(), self.limits(), {**inst, 'zone': 1.0})
+        self.assertIn(('rood', 20, 20, 60, 40, 'ver'), wide)   # the block that was above the viewing zone
+
+    def test_far_zone_is_looser(self):
+        import numpy
+        script = self.load_script()
+        image = numpy.full((200, 300, 3), 128, numpy.uint8)
+        image[100:130, 100:140] = (170, 170, 255)   # pale red: saturation 85, under the red minimum of 90
+        for loosening, expected in ((0, []), (20, ['ver'])):
+            found = script.zoek_blokje(image, self.limits(), {**zoekzone.DEFAULT, 'soepeler': loosening})
+            self.assertEqual([b[5] for b in found], expected, loosening)
+
+    def test_noise_filter_can_keep_or_remove_small_blobs(self):
+        script = self.load_script()
+        for erosion, expected in ((0, 1), (3, 0)):
+            found = script.zoek_blokje(self.picture(), self.limits(), {**zoekzone.DEFAULT, 'ver_erode': erosion, 'erode': 0, 'dilateer': 0})
+            self.assertEqual(len([b for b in found if b[5] == 'ver']), expected, erosion)
+
+    def test_masks_and_drawing(self):
+        script = self.load_script()
+        image = self.picture()
+        masks = {}
+        found = script.zoek_blokje(image, self.limits(), {**zoekzone.DEFAULT, 'erode': 5, 'dilateer': 0}, masks)
+        self.assertEqual(set(masks), set(self.limits()))
+        red = masks['rood']
+        self.assertEqual((red.shape, int(red[103, 204]), int(red[170, 50]), int(red[40, 50])), ((200, 300), 255, 255, 0))
+        self.assertEqual(script.maskerbeeld(masks, 80, 140, 200, 300).shape, (200, 300, 3))
+        drawn = script.teken(image.copy(), found + [('rood', 150, 100, 40, 20, 'ver')])
+        self.assertTrue((drawn != image).any())
+        painted = int((drawn[100, 150:190] != image[100, 150:190]).any(axis=1).sum())
+        self.assertTrue(0 < painted < 40, painted)   # a dashed edge: painted pieces with gaps between them
+
+
+class ZoekzoneTest(unittest.TestCase):
+    @staticmethod
+    def sample():
+        lines = [f'{name} = {default!r}   # comment' for name, _, _, _, _, default in zoekzone.FIELDS.values()]
+        return 'A = 1\n' + '\n'.join(lines) + '\nB = 2\n'
+
+    def test_save_rewrites_only_its_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            path.write_text(self.sample(), encoding='utf-8')
+            self.assertEqual(zoekzone.saved(path), zoekzone.DEFAULT)
+            changed = {**zoekzone.DEFAULT, 'arm': -10, 'zone': 0.45, 'min_ver': 0.00025, 'masker': False, 'ver_erode': 2}
+            zoekzone.save(changed, path)
+            text = path.read_text(encoding='utf-8')
+            self.assertEqual(zoekzone.saved(path), changed)
+            self.assertTrue(text.startswith('A = 1\nZOEK_ARMHOEK = -10') and text.endswith('B = 2\n'))
+            self.assertEqual(text.count('ZOEK_ARMHOEK'), 1)
+            self.assertEqual(text.count('\n'), self.sample().count('\n'))
+            path.write_text('A = 1\n', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                zoekzone.save(zoekzone.DEFAULT, path)
+            self.assertEqual(zoekzone.saved(path), zoekzone.DEFAULT)
+
+    def test_bad_values_are_refused(self):
+        good = zoekzone.DEFAULT
+        for bad in ({'arm': 91}, {'arm': 1.5}, {'arm': True}, {'zone': 0.05}, {'zone': 1.1}, {'scheiding': 0.0}, {'min_ver': 0},
+                    {'min_dicht': 0.5}, {'soepeler': 101}, {'erode': 6}, {'ver_erode': -1}, {'masker': 1}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                zoekzone.clean({**good, **bad})
+        for bad in ({'arm': 0}, [1], {}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                zoekzone.clean(bad)
+
+    def test_real_parameters_file_and_routes(self):
+        real = zoekzone.saved()
+        self.assertEqual(real, zoekzone.clean(real))
+        with TestClient(server.app) as client:
+            server.zoek_live = zoekzone.Live()
+            self.assertEqual(client.get('/api/zoek').json(), real)
+            changed = {**real, 'arm': -5, 'zone': 0.3, 'scheiding': 0.4}
+            answer = client.post('/api/zoek', json={'values': changed, 'move': True}).json()
+            self.assertEqual({**answer, 'moved': None}, {**changed, 'moved': None})
+            self.assertFalse(answer['moved'])   # no robot connected in this test
+            self.assertEqual(client.get('/api/zoek').json(), changed)
+            self.assertEqual(client.post('/api/zoek', json={'values': {**changed, 'arm': 500}}).status_code, 400)
+            server.zoek_live = zoekzone.Live()   # the test must not leave its slider values behind
 
 
 class CameraSettingsTest(unittest.TestCase):
@@ -168,7 +266,7 @@ class PanelRoutesTest(unittest.TestCase):
             # The Robot and Simulation tabs reuse the existing pages rather than copies.
             for source in re.findall(r'data-src="([^"]+)"', page.text):
                 self.assertEqual(client.get(source).status_code, 200, source)
-            for name in ('panel.js', 'camera.js', 'kleurgrenzen.js', 'panel.css', 'camera-settings.json'):
+            for name in ('panel.js', 'camera.js', 'kleurgrenzen.js', 'zoekzone.js', 'panel.css', 'camera-settings.json'):
                 self.assertEqual(client.get(f'/web/panel/{name}').status_code, 200, name)
 
     def test_camera_address_route(self):

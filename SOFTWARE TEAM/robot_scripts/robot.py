@@ -7,6 +7,7 @@ zelf een Bluetooth- of cameraverbinding, alles loopt via het paneel.
 
 Bewegen
   rechtstaan()          kup, wacht tot hij staat
+  zoekhouding()         rechtstaan + arm naar ZOEK_ARMHOEK (camera kijkt schuin naar de mat)
   stil()                kbalance (stilstaan)
   vooruit(seconden)     wandelen, daarna stil()
   draai_links(seconden) draaien op de plaats, daarna stil()
@@ -20,6 +21,8 @@ Lezen
   klauwhoek()           de hoek van de klauw (joint 2)
   foto(bewaar=None)     een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/ (bewaar=False: niet)
   kleurgrenzen()        de HSV-grenzen van de schuifjes in het tabblad Camera, op dit moment
+  zoekinstellingen()    alle schuifjes van Zoekhouding en zones (kijkzone, scheiding ver/dicht, min. oppervlak, ruisfilter)
+  kijkzone()            deel van het beeld (onder->boven) dat doorzocht wordt, zoals het schuifje nu staat
   camera_instellen(**w) camera aanpassen, bv. brightness=1, aec=0, aec_value=300, awb=0
                         (opgeslagen waarden: P.CAMERA_INSTELLINGEN; het paneel zet ze terug bij Connect)
 
@@ -92,6 +95,13 @@ def stuur(cmd, wacht=0.0):
 def rechtstaan():
     """Laat de Bittle rechtstaan (kup) en wacht tot hij staat."""
     stuur(P.CMD_RECHT, P.WACHT_NA_KUP)
+
+
+def zoekhouding():
+    """Rechtstaan met de arm op P.ZOEK_ARMHOEK: de camera kijkt schuin naar de mat vóór de robot.
+    Gebruikt de schuifwaarde van het paneel als die er is (tabblad Camera > Zoekhouding), anders P.ZOEK_ARMHOEK."""
+    rechtstaan()
+    stuur(f"i {P.ARM} {_vraag('/api/zoek')['arm']}", P.ZOEK_ARM_WACHT)
 
 
 def stil():
@@ -217,6 +227,20 @@ def kleurgrenzen():
     Opgeslagen waarden: P.KLEURGRENZEN."""
     return {kleur: [(tuple(laag), tuple(hoog)) for laag, hoog in stukken]
             for kleur, stukken in _vraag("/api/kleur/grenzen")["limits"].items()}
+
+
+def zoekinstellingen():
+    """Alle schuifjes van het blok Zoekhouding en zones, zoals ze nu staan:
+    {arm, zone, scheiding, min_ver, min_dicht, soepeler, erode, dilateer, ver_erode, masker}.
+    Opgeslagen waarden: P.ZOEK_ARMHOEK, KIJKZONE, ZONE_SCHEIDING, MIN_OPPERVLAK_VER, MIN_OPPERVLAK_DICHT, VER_SOEPELER,
+    RUIS_ERODE, RUIS_DILATEER, RUIS_VER_ERODE, MASKER_TOON."""
+    return _vraag("/api/zoek")
+
+
+def kijkzone():
+    """Het deel van het beeld dat doorzocht wordt (0-1, van onder naar boven), zoals het schuifje nu staat.
+    Opgeslagen waarde: P.KIJKZONE."""
+    return float(zoekinstellingen()["zone"])
 
 
 def vraag(tekst):
