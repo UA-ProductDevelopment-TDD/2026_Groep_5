@@ -9,6 +9,10 @@ range and default:
   klauw_snelheid  KLAUW_SNELHEID     degrees per second the claw closes (slow = gentle)
   pauze_onder     PAUZE_ONDER        seconds standing still at the bottom before the claw closes
   zak_snelheid    ZAK_SNELHEID       seconds between two frames of the dip and the stand-up, 0.05-1 (the slider shows ms)
+  klauw_vast_marge KLAUW_VAST_MARGE  claw staying open more than this many degrees after closing = a block is held (grijpen.py)
+  grijp_pogingen  GRIJP_POGINGEN     how many times grijpen.py tries to close the claw in total before giving up
+  klauwzone_links/boven/rechts/onder  KLAUWZONE_*  the rectangle (parts of the picture) where a clamped block shows; drawn on the live picture
+  klauw_min_oppervlak KLAUW_MIN_OPPERVLAK  pixels of the block's colour needed inside it to count as "held"
 KLAUW_OPEN and KLAUW_DICHT are lines that were already in parameters.py: Opslaan rewrites their value (and comment).
 GRIJP_MANIER is not a slider: it is chosen in parameters.py. The sliders change `Live`; robot.grijp_beweging() asks for it.
 Opslaan writes the lines to parameters.py.
@@ -28,6 +32,13 @@ FIELDS = {
     'klauw_snelheid': ('KLAUW_SNELHEID', int, 5, 200, 0, 20),
     'pauze_onder': ('PAUZE_ONDER', float, 0.0, 3.0, 1, 0.5),
     'zak_snelheid': ('ZAK_SNELHEID', float, 0.05, 1.0, 3, 0.6),
+    'klauw_vast_marge': ('KLAUW_VAST_MARGE', int, 1, 30, 0, 8),
+    'grijp_pogingen': ('GRIJP_POGINGEN', int, 1, 5, 0, 2),
+    'klauwzone_links': ('KLAUWZONE_LINKS', float, 0.0, 1.0, 2, 0.3),
+    'klauwzone_boven': ('KLAUWZONE_BOVEN', float, 0.0, 1.0, 2, 0.5),
+    'klauwzone_rechts': ('KLAUWZONE_RECHTS', float, 0.0, 1.0, 2, 0.7),
+    'klauwzone_onder': ('KLAUWZONE_ONDER', float, 0.0, 1.0, 2, 0.95),
+    'klauw_min_oppervlak': ('KLAUW_MIN_OPPERVLAK', int, 1, 20000, 0, 300),
 }
 DEFAULT = {key: field[5] for key, field in FIELDS.items()}
 
@@ -46,7 +57,10 @@ def clean(values):
     missing = [key for key in FIELDS if key not in values]
     if missing:
         raise ValueError(f'Missing: {", ".join(missing)}.')
-    return {key: _one(key, values[key]) for key in FIELDS}
+    values = {key: _one(key, values[key]) for key in FIELDS}
+    if values['klauwzone_links'] >= values['klauwzone_rechts'] or values['klauwzone_boven'] >= values['klauwzone_onder']:
+        raise ValueError('KLAUWZONE: links moet kleiner zijn dan rechts en boven kleiner dan onder.')
+    return values
 
 
 def _assignments(tree):

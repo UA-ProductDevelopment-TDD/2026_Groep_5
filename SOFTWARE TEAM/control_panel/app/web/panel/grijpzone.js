@@ -11,8 +11,17 @@ const SLIDERS = [
   {key: 'klauw_dicht', label: 'Klauw dicht op (°)', min: -10, max: 30, show: v => `${v}`},
   {key: 'klauw_snelheid', label: 'Klauw dicht: snelheid (°/s, laag = traag)', min: 5, max: 200, show: v => `${v}`},
   {key: 'pauze_onder', label: 'Pauze onderaan voor de klauw dichtgaat (s)', min: 0, max: 30, scale: 10, show: v => (v / 10).toFixed(1)},
+  {key: 'klauw_vast_marge', label: 'Blokje vast als de klauw meer dan dit open blijft (°)', min: 1, max: 30, show: v => `${v}`},
+  {key: 'grijp_pogingen', label: 'Grijppogingen in totaal (grijpen.py)', min: 1, max: 5, show: v => `${v}`},
+  {key: 'klauwzone_links', label: 'Klauwzone links (% van het beeld)', min: 0, max: 99, scale: 100, show: v => `${v}%`},
+  {key: 'klauwzone_boven', label: 'Klauwzone boven (% van het beeld)', min: 0, max: 99, scale: 100, show: v => `${v}%`},
+  {key: 'klauwzone_rechts', label: 'Klauwzone rechts (% van het beeld)', min: 1, max: 100, scale: 100, show: v => `${v}%`},
+  {key: 'klauwzone_onder', label: 'Klauwzone onder (% van het beeld)', min: 1, max: 100, scale: 100, show: v => `${v}%`},
+  {key: 'klauw_min_oppervlak', label: 'Blokje vast: minstens zoveel pixels van de kleur in de klauwzone', min: 10, max: 5000, step: 10, show: v => `${v}`},
 ];
-let values = {zak_voor: 0, zak_achter: 0, klauw_open: 40, klauw_dicht: 0, klauw_snelheid: 20, pauze_onder: 0.5, zak_snelheid: 0.6};
+let values = {zak_voor: 0, zak_achter: 0, klauw_open: 40, klauw_dicht: 0, klauw_snelheid: 20, pauze_onder: 0.5, zak_snelheid: 0.6,
+  klauw_vast_marge: 8, grijp_pogingen: 2, klauwzone_links: 0.3, klauwzone_boven: 0.5, klauwzone_rechts: 0.7, klauwzone_onder: 0.95,
+  klauw_min_oppervlak: 300};
 let timer = null;
 
 function status(text, error = false) {
@@ -25,6 +34,16 @@ async function json(url, body) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.detail || `${response.status} ${response.statusText}`);
   return data;
+}
+
+// The green rectangle of the claw zone on the live picture (the same fractions the script uses).
+function drawZone() {
+  const image = $('cameraImage'), box = $('klauwZone');
+  box.hidden = image.hidden || !image.offsetWidth;
+  if (box.hidden) return;
+  const {klauwzone_links: l, klauwzone_boven: t, klauwzone_rechts: r, klauwzone_onder: b} = values;
+  Object.assign(box.style, {left: `${image.offsetLeft + image.offsetWidth * l}px`, top: `${image.offsetTop + image.offsetHeight * t}px`,
+    width: `${image.offsetWidth * (r - l)}px`, height: `${image.offsetHeight * (b - t)}px`});
 }
 
 function push() {
@@ -48,6 +67,7 @@ function build() {
     input.addEventListener('input', () => {
       values[item.key] = Number(input.value) / (item.scale || 1);
       output.textContent = item.show(input.value);
+      drawZone();
       push();
     });
     label.append(Object.assign(document.createElement('span'), {textContent: item.label}), input, output);
@@ -64,9 +84,17 @@ async function save() {
 
 export async function startGrijpzone() {
   $('grijpSave').addEventListener('click', save);
+  const image = $('cameraImage');
+  image.addEventListener('load', drawZone);
+  addEventListener('resize', drawZone);
+  new MutationObserver(drawZone).observe(image, {attributes: true, attributeFilter: ['hidden', 'src']});
+  new ResizeObserver(drawZone).observe(image);
+  $('tab-camera').addEventListener('click', () => requestAnimationFrame(drawZone));
+  addEventListener('hashchange', () => requestAnimationFrame(drawZone));
   try {
     values = await json('/api/grijp');
     status('Begonnen met de waarden uit parameters.py.');
   } catch (error) { status(`Grijpbeweging kon niet laden: ${error.message}`, true); }
   build();
+  drawZone();
 }

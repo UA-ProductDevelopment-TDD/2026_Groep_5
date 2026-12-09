@@ -33,7 +33,7 @@
           <button type="button" id="cameraSnapshot" disabled title="Save one picture from the camera">Save picture</button>
         </form>
         <p id="cameraStatus" class="status">Not connected.</p>
-        <div class="picture"><img id="cameraImage" alt="Live picture from the arm camera" hidden><div id="zoekLijn" class="zoek-lijn" data-label="kijkzone" hiddentitle="Kijkzone: alleen onder deze lijn wordt gezocht"></div><div id="zoekScheiding" class="zoek-lijn scheiding" data-label="ver | dicht" hiddentitle="Scheiding: erboven = ver (onzeker), eronder = dicht (zeker)"></div><p id="cameraEmpty">The live picture appears here.</p></div>
+        <div class="picture"><img id="cameraImage" alt="Live picture from the arm camera" hidden><div id="zoekLijn" class="zoek-lijn" data-label="kijkzone" hiddentitle="Kijkzone: alleen onder deze lijn wordt gezocht"></div><div id="zoekScheiding" class="zoek-lijn scheiding" data-label="ver | dicht" hiddentitle="Scheiding: erboven = ver (onzeker), eronder = dicht (zeker)"></div><div id="klauwZone" class="klauw-zone" data-label="klauwzone" hidden title="Klauwzone: hier moet het vastgeklemde blokje te zien zijn"></div><p id="cameraEmpty">The live picture appears here.</p></div>
         <p class="note">The XIAO ESP32S3 runs the CameraWebServer example. Its IP address shows in the Arduino Serial Monitor when it starts; this PC must be on the same Wi-Fi. The picture comes from <code>http://&lt;address&gt;:81/stream</code>, the settings from <code>http://&lt;address&gt;/control</code>. If the picture stays empty, close the Python camera window: the camera may serve only one viewer at a time.</p>
       </div>
       <aside class="camera-settings">

@@ -25,6 +25,15 @@ class RelayTest(unittest.TestCase):
         self.assertEqual([c['command'] for c in commands], ['kup', 'kwkF', 'i 2 40'])
         self.assertEqual(relay.take(2)[0], [{'n': 3, 'command': 'i 2 40'}])
 
+    def test_raw_replies_are_kept_in_order(self):
+        relay = main_script.RobotRelay()
+        self.assertEqual(relay.take_rx(0), ([], 0))
+        relay.report_rx('0\t1\t2\r\n'); relay.report_rx('5,\t6,\t7,\r\n')
+        self.assertEqual(relay.take_rx(0)[1], 2)
+        self.assertEqual(relay.take_rx(1)[0], [{'n': 2, 'text': '5,\t6,\t7,\r\n'}])
+        with self.assertRaises(ValueError):
+            relay.report_rx(['x'])
+
     def test_one_command_per_call(self):
         relay = main_script.RobotRelay()
         for bad in ('', '   ', 'kup\nkrest', 'x' * 200):

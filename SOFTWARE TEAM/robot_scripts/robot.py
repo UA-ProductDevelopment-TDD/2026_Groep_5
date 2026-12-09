@@ -22,7 +22,9 @@ Bewegen
 
 Lezen
   lees_hoeken()         lijst van 16 servohoeken (index = servonummer), zoals de Bittle ze meldt na "j"
-  klauwhoek()           de hoek van de klauw (joint 2)
+  klauwhoek()           de hoek van de klauw (joint 2), zoals "j" hem meldt = de laatst BEVOLEN hoek
+  ruw_antwoord(cmd, wacht)  stuurt cmd en geeft de ruwe tekst terug die de Bittle in 'wacht' s terugstuurde (bv. de f-stroom)
+  verbinding()          "ble" of "serial": hoe het tabblad Robot met de Bittle verbonden is (f-rijen komen alleen via serial)
   foto(bewaar=None)     een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/ (bewaar=False: niet)
   kleurgrenzen()        de HSV-grenzen van de schuifjes in het tabblad Camera, op dit moment
   zoekinstellingen()    alle schuifjes van Zoekhouding en zones (kijkzone, scheiding ver/dicht, min. oppervlak, ruisfilter)
@@ -308,6 +310,22 @@ def lees_hoeken(cmd=None):
             return nu["angles"]
         time.sleep(0.1)
     raise SystemExit(f"De Bittle antwoordde niet op '{cmd}' binnen {P.HOEKEN_WACHT:g} s.")
+
+
+def ruw_antwoord(cmd, wacht=None):
+    """Stuur 'cmd', wacht 'wacht' s (standaard P.KLAUW_F_STROOM) en geef de RUWE tekst terug die de Bittle in die tijd
+    terugstuurde (alles wat het tabblad Robot ontving, ongewijzigd, in de volgorde van ontvangst). Bv. na "f" de kopregel
+    "0 1 2 ..." en de rijen servohoeken, of na "j" de lijst. Let op: "f" start een stroom die pas stopt bij het volgende
+    commando (stuur daarna bv. "i 2 <hoek>", zoals archive/v1/arm.py deed)."""
+    voor = _vraag("/api/robot/rx")["last"]
+    stuur(cmd)
+    time.sleep(P.KLAUW_F_STROOM if wacht is None else wacht)
+    return "".join(stuk["text"] for stuk in _vraag(f"/api/robot/rx?after={voor}")["pieces"])
+
+
+def verbinding():
+    """Hoe het tabblad Robot met de Bittle verbonden is: "ble", "serial" (of "test"/None)."""
+    return _vraag("/api/main").get("transport")
 
 
 def klauwhoek():

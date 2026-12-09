@@ -29,7 +29,7 @@ BALANS_UIT = True           # auto-balance (gyroscoop) UIT tijdens elk script: m
 CAMERA_BRON = "http://172.20.10.12:81/stream"   # XIAO op de iPhone-hotspot. Android: "http://10.83.213.103:81/stream". 0 = webcam pc
 CAMERA_VAST_ZETTEN = False   # witbalans en belichting van de XIAO vastzetten (stabielere kleuren)
 CAMERA_RESOLUTIE = 6        # XIAO framesize (zoals in het tabblad Camera): 6 = QVGA 320x240, 8 = CIF 400x296, 10 = VGA 640x480, 11 = SVGA 800x600
-CAMERA_INSTELLINGEN = {"brightness": 0, "ae_level": 0, "aec": 1, "aec_value": 490, "contrast": 1, "saturation": 1, "awb": 1, "framesize": 6, "quality": 10}   # tabblad Camera > Opslaan
+CAMERA_INSTELLINGEN = {"brightness": 0, "ae_level": 0, "aec": 1, "aec_value": 490, "contrast": -1, "saturation": 1, "awb": 1, "framesize": 6, "quality": 10}   # tabblad Camera > Opslaan
                             # Namen zoals de firmware: brightness, contrast, saturation (-2..2), ae_level (-2..2),
                             # aec (0/1 auto-belichting), aec_value (0..1200), awb (0/1 auto-witbalans)
 TOON_BEELD = True           # venster met het camerabeeld + wat de robot ziet
@@ -162,7 +162,7 @@ KIJK_TIJDENS_WANDELEN = True  # (A) stoppen zodra hij onderweg iets ziet
 NADER_DRAAI = 10            # (V) graden per draaistapje
 NADER_STAP = 0.05           # (V) m per stapje vooruit
 NADER_MAX_TIJD = 60         # (V) s, daarna opgeven
-GRIJP_POGINGEN = 2          # (A) max 2 keer opnieuw proberen na een mislukte greep
+GRIJP_POGINGEN = 2   # tabblad Camera > Grijpbeweging > Opslaan
 
 # ============================================================ ARM (uit zoek_en_grijp_rood_v3: neem jullie afgestelde waarden over!)
 NEK, ARM, KLAUW = 0, 1, 2   # joints: nek wordt nooit gestuurd
@@ -187,7 +187,26 @@ ZAK_EXTRA_ACHTER = 0   # tabblad Camera > Grijpbeweging > Opslaan
 KLAUW_SNELHEID = 20   # tabblad Camera > Grijpbeweging > Opslaan
 PAUZE_ONDER = 0.5   # tabblad Camera > Grijpbeweging > Opslaan
 ZAK_SNELHEID = 0.6   # tabblad Camera > Grijpbeweging > Opslaan
-ZAK_FRAMES = 3              # (A) zoveel frames van de basisskill zijn het zakken (pickD: frame 1 t/m 3); de rest is het rechtstaan
+KLAUW_VAST_MARGE = 8   # tabblad Camera > Grijpbeweging > Opslaan
+# grijpen/grijpen.py: blijft de klauw na het dichtknijpen MEER dan KLAUW_VAST_MARGE graden boven KLAUW_DICHT open staan, dan zit er een
+# blokje tussen. GRIJP_POGINGEN = hoeveel keer hij in totaal probeert te sluiten voor hij opgeeft (2 = 1 poging + 1 herkansing).
+KLAUW_CONTROLE = "camera"   # (A) hoe grijpen/grijpen.py controleert of het blokje vastzit: "camera" = foto onderaan na het dichtknijpen: staat de
+                            #     kleur van het blokje in de KLAUWZONE (minstens KLAUW_MIN_OPPERVLAK pixels), dan zit het vast.
+                            #     "servo" = de echte klauwhoek lezen met f (werkt niet op onze Bittle, staat dus uit)
+# KLAUWZONE: de rechthoek in het beeld waar een vastgeklemd blokje te zien is (fracties van het beeld: 0 = links/boven, 1 = rechts/onder).
+# Afstellen: grijpen/grijpen.py > "a" (klauwzone afstellen) en tabblad Camera > Grijpbeweging (schuifjes) > Opslaan.
+KLAUWZONE_LINKS = 0.3   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUWZONE_BOVEN = 0.5   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUWZONE_RECHTS = 0.7   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUWZONE_ONDER = 0.95   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUW_MIN_OPPERVLAK = 300   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUWZONE_KLEUR_OK, KLAUWZONE_KLEUR_FOUT = (0, 200, 0), (0, 0, 255)   # BGR: kader van de KLAUWZONE als er wel / niet een blokje in zit
+KLAUW_CONTROLE_WACHT = 0.5  # (V) s wachten na het dichtknijpen, voor "f" gestuurd wordt
+KLAUW_F_STROOM = 1.0        # (V) s alle regels verzamelen na "f" (kopregel "0 1 2 ..." en rijen servohoeken, zoals archive/v1/arm.py: 0,8 s)
+KLAUW_RUW_TONEN = True     # (V) bij "servo": het ruwe antwoord van de Bittle op f tonen in OUTPUT (kopregel en rijen)
+GRIJP_TEST_POGINGEN = 10   # (V) pogingen met een blokje in de testmodus van grijpen/grijpen.py
+GRIJP_TEST_MIN_VAST = 9     # (V) zoveel van die pogingen moeten het blokje vasthouden
+ZAK_FRAMES = 3            # (A) zoveel frames van de basisskill zijn het zakken (pickD: frame 1 t/m 3); de rest is het rechtstaan
 KLAUW_STAP = 2              # (V) graden per stapje als de klauw dichtgaat (tijd per stapje = KLAUW_STAP / KLAUW_SNELHEID)
 GRIJP_SKILLS_TEST = ["pick", "pickF", "pickD", "put", "putF", "putD"]   # (V) skills die grijpen/grijp_skills.py één voor één toont
                             # (meer testen? zet er bv. "hunt", "toss", "tossF", "tossD" bij)

@@ -886,6 +886,18 @@ def robot_joints():
     return relay.joints
 
 
+@app.post('/api/robot/rx')
+def robot_rx_report(body: dict):
+    """The Robot tab passes on every raw piece of text the robot sends back."""
+    return relay.report_rx(body.get('text'))
+
+
+@app.get('/api/robot/rx')
+def robot_rx(after: int = 0):
+    pieces, last = relay.take_rx(after)
+    return {'pieces': pieces, 'last': last}
+
+
 @app.post('/api/main/image')
 async def main_image(request: Request):
     """A picture (JPEG or PNG bytes) from the running script, shown in the Python scripts output."""

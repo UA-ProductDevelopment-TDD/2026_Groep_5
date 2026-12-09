@@ -71,6 +71,13 @@ if (window.parent !== window && window.parent.location.pathname === '/panel') {
   // Python scripts read the servo angles (lees_hoeken): pass on each j answer the robot gives.
   link.addEventListener('joints', ({detail}) => fetch('/api/robot/joints', {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({angles: detail.angles})}).catch(() => {}));
+  // The raw reply of the robot too (robot.ruw_antwoord): a script can then show what really comes back, e.g. after "f".
+  // One after the other, in the order received: parallel requests could swap rows of a fast stream (like the f stream).
+  let rxSending = Promise.resolve();
+  link.addEventListener('rx', ({detail}) => {
+    rxSending = rxSending.then(() => fetch('/api/robot/rx', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text: detail.text})})).catch(() => {});
+  });
   setInterval(report, 2000);
   report();
   (async function relay() {

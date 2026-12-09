@@ -266,7 +266,9 @@ class GrijpzoneTest(unittest.TestCase):
             path.write_text(self.sample(), encoding='utf-8')
             self.assertEqual(grijpzone.saved(path), grijpzone.DEFAULT)
             changed = {**grijpzone.DEFAULT, 'zak_snelheid': 0.85, 'zak_voor': 12, 'zak_achter': -5, 'klauw_open': 55,
-                       'klauw_dicht': 4, 'klauw_snelheid': 10, 'pauze_onder': 1.5}
+                       'klauw_dicht': 4, 'klauw_snelheid': 10, 'pauze_onder': 1.5,
+                       'klauw_vast_marge': 12, 'grijp_pogingen': 3, 'klauwzone_links': 0.25, 'klauwzone_boven': 0.4,
+                       'klauwzone_rechts': 0.8, 'klauwzone_onder': 0.9, 'klauw_min_oppervlak': 450}
             grijpzone.save(changed, path)
             text = path.read_text(encoding='utf-8')
             self.assertEqual(grijpzone.saved(path), changed)
@@ -279,7 +281,9 @@ class GrijpzoneTest(unittest.TestCase):
 
     def test_bad_values_are_refused(self):
         for bad in ({'zak_snelheid': 0.04}, {'zak_snelheid': 1.5}, {'zak_voor': 41}, {'zak_achter': 1.5}, {'klauw_open': 91},
-                    {'klauw_dicht': -11}, {'klauw_dicht': True}, {'klauw_snelheid': 4}, {'pauze_onder': 3.5}, {'pauze_onder': -1}):
+                    {'klauw_dicht': -11}, {'klauw_dicht': True}, {'klauw_snelheid': 4}, {'pauze_onder': 3.5}, {'pauze_onder': -1},
+                    {'klauw_vast_marge': 0}, {'klauw_vast_marge': 31}, {'grijp_pogingen': 0}, {'grijp_pogingen': 6},
+                    {'klauwzone_links': 0.8}, {'klauwzone_onder': 0.4}, {'klauwzone_rechts': 1.5}, {'klauw_min_oppervlak': 0}):
             with self.assertRaises(ValueError, msg=str(bad)):
                 grijpzone.clean({**grijpzone.DEFAULT, **bad})
         for bad in ({'zak_snelheid': 0.5}, [1], {}):
@@ -398,6 +402,15 @@ class GrijpBewegingTest(unittest.TestCase):
             self.assertFalse(self.robot.grijp_fase_controle(self.w))    # claw closed (within the tolerance of 8)
         self.assertEqual(lezen, ['fp', 'fp'])                           # "j" would only repeat the commanded angle
         self.assertEqual(self.sent[-1], ('i 2 0', 0.0))                 # servos back on, claw stays closed
+
+    def test_raw_answer_collects_everything_in_the_time(self):
+        antwoorden = iter([{'last': 4}, {'pieces': [{'n': 5, 'text': '0 1 2 3\r\n'}, {'n': 6, 'text': '0 0 22 0\r\n'}], 'last': 6}])
+        wachten = []
+        with mock.patch.object(self.robot, '_vraag', lambda pad, data=None: next(antwoorden)), \
+             mock.patch.object(self.robot.time, 'sleep', lambda s: wachten.append(s)):
+            self.assertEqual(self.robot.ruw_antwoord('f'), '0 1 2 3\r\n0 0 22 0\r\n')
+        self.assertEqual(self.sent, [('f', 0.0)])
+        self.assertEqual(wachten, [self.robot.P.KLAUW_F_STROOM])
 
     def test_phase_4_stands_up_only_with_a_block(self):
         self.assertFalse(self.robot.grijp_fase_rechtstaan(self.w, False))

@@ -117,6 +117,7 @@ class RobotRelay:
         self.last_poll = 0.0
         self.camera = None          # {'host', 'stream', 'control'} while the Camera tab is connected
         self.joints = {'n': 0, 'angles': None}   # the latest 16 servo angles the robot reported (n counts the reports)
+        self.rx, self.rx_next = [], 0            # [(number, raw text)] the robot sent back, newest 300
 
     def report_joints(self, angles):
         if not isinstance(angles, list) or len(angles) != 16 or not all(isinstance(a, int) and not isinstance(a, bool) for a in angles):
@@ -124,6 +125,21 @@ class RobotRelay:
         with self.lock:
             self.joints = {'n': self.joints['n'] + 1, 'angles': angles}
             return self.joints
+
+    def report_rx(self, text):
+        """Raw text the Bittle sent back (the Robot tab passes on every piece), so a script can show what really came back."""
+        if not isinstance(text, str):
+            raise ValueError('Expected the raw text of the reply.')
+        with self.lock:
+            self.rx_next += 1
+            self.rx.append((self.rx_next, text[:2000]))
+            del self.rx[:-300]
+            return {'n': self.rx_next}
+
+    def take_rx(self, after):
+        """The raw pieces after number `after`: ([{n, text}], number of the last piece)."""
+        with self.lock:
+            return [{'n': n, 'text': t} for n, t in self.rx if n > after], self.rx_next
 
     def send(self, command):
         command = str(command).strip()
