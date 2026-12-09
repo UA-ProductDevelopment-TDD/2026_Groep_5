@@ -7,6 +7,8 @@ and this server only works out the addresses.
 """
 import ast
 import ipaddress
+import json
+import os
 import re
 from pathlib import Path
 
@@ -29,6 +31,66 @@ def addresses(text):
         if host[0] in '.-' or host.replace('.', '').isdigit():
             raise ValueError(f'“{host}” is not a valid IP address.') from None
     return {'host': host, 'stream': f'http://{host}:81/stream', 'control': f'http://{host}'}
+
+
+# The settings the panel saves in parameters.py (CAMERA_INSTELLINGEN): firmware name -> (min, max).
+SAVED = {'brightness': (-2, 2), 'ae_level': (-2, 2), 'aec': (0, 1), 'aec_value': (0, 1200),
+         'contrast': (-2, 2), 'saturation': (-2, 2), 'awb': (0, 1), 'framesize': (0, 15), 'quality': (4, 63)}
+NAME = 'CAMERA_INSTELLINGEN'
+
+
+def clean(values):
+    """values as {name: int}, checked against SAVED; ValueError saying what is wrong otherwise."""
+    if not isinstance(values, dict):
+        raise ValueError('Camera settings must be a name/value list.')
+    result = {}
+    for name, value in values.items():
+        if name not in SAVED:
+            raise ValueError(f'Unknown camera setting "{name}". Choose from: {", ".join(SAVED)}.')
+        low, high = SAVED[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != int(value) or not low <= value <= high:
+            raise ValueError(f'{name} must be a whole number from {low} to {high}.')
+        result[name] = int(value)
+    return result
+
+
+def _assignment(tree):
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == NAME for t in node.targets):
+            return node
+    return None
+
+
+def saved_settings(path=PARAMETERS):
+    """CAMERA_INSTELLINGEN from parameters.py, read without running it; {} when absent or unusable."""
+    try:
+        node = _assignment(ast.parse(Path(path).read_text(encoding='utf-8')))
+        return clean(ast.literal_eval(node.value)) if node else {}
+    except (OSError, SyntaxError, ValueError):
+        return {}
+
+
+def save_settings(values, path=PARAMETERS):
+    """Rewrite only the CAMERA_INSTELLINGEN line of parameters.py (a new one goes after CAMERA_BRON); the rest stays."""
+    values = clean(values)
+    path = Path(path)
+    text = path.read_bytes().decode('utf-8')
+    lines = text.splitlines(keepends=True)
+    ending = '\r\n' if '\r\n' in text else '\n'
+    new = f'{NAME} = {json.dumps(values)}   # tabblad Camera > Opslaan{ending}'
+    node = _assignment(ast.parse(text))
+    if node:
+        lines[node.lineno - 1:node.end_lineno] = [new]
+    else:
+        after = next((n.end_lineno for n in ast.parse(text).body if isinstance(n, ast.Assign)
+                      and any(isinstance(t, ast.Name) and t.id == 'CAMERA_BRON' for t in n.targets)), len(lines))
+        if after and not lines[after - 1].endswith('\n'):
+            lines[after - 1] += ending
+        lines.insert(after, new)
+    temporary = path.with_name(path.name + '.tmp')
+    temporary.write_bytes(''.join(lines).encode('utf-8'))
+    os.replace(temporary, path)
+    return values
 
 
 def default_source(path=PARAMETERS):

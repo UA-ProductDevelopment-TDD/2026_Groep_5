@@ -7,6 +7,7 @@ zelf een Bluetooth- of cameraverbinding, alles loopt via het paneel.
 
 Bewegen
   rechtstaan()          kup, wacht tot hij staat
+  zoekhouding()         rechtstaan + arm naar ZOEK_ARMHOEK (camera kijkt schuin naar de mat)
   stil()                kbalance (stilstaan)
   vooruit(seconden)     wandelen, daarna stil()
   draai_links(seconden) draaien op de plaats, daarna stil()
@@ -18,10 +19,16 @@ Bewegen
 Lezen
   lees_hoeken()         lijst van 16 servohoeken (index = servonummer), zoals de Bittle ze meldt na "j"
   klauwhoek()           de hoek van de klauw (joint 2)
-  foto()                een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/
+  foto(bewaar=None)     een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/ (bewaar=False: niet)
+  kleurgrenzen()        de HSV-grenzen van de schuifjes in het tabblad Camera, op dit moment
+  zoekinstellingen()    alle schuifjes van Zoekhouding en zones (kijkzone, scheiding ver/dicht, min. oppervlak, ruisfilter)
+  kijkzone()            deel van het beeld (onder->boven) dat doorzocht wordt, zoals het schuifje nu staat
+  camera_instellen(**w) camera aanpassen, bv. brightness=1, aec=0, aec_value=300, awb=0
+                        (opgeslagen waarden: P.CAMERA_INSTELLINGEN; het paneel zet ze terug bij Connect)
 
 Paneel
   toon(beeld)           een afbeelding tonen in OUTPUT (OpenCV-beeld, JPEG/PNG-bytes of bestandspad)
+  toon_live(beeld)      vervangt het live beeld boven OUTPUT (voor lussen)
   vraag(tekst)          wacht op een antwoord dat je typt in het invoerveld onder OUTPUT
 
   controleer(robot, camera)   stopt met een duidelijke uitleg als wat het script nodig heeft niet verbonden is
@@ -90,6 +97,13 @@ def rechtstaan():
     stuur(P.CMD_RECHT, P.WACHT_NA_KUP)
 
 
+def zoekhouding():
+    """Rechtstaan met de arm op P.ZOEK_ARMHOEK: de camera kijkt schuin naar de mat vóór de robot.
+    Gebruikt de schuifwaarde van het paneel als die er is (tabblad Camera > Zoekhouding), anders P.ZOEK_ARMHOEK."""
+    rechtstaan()
+    stuur(f"i {P.ARM} {_vraag('/api/zoek')['arm']}", P.ZOEK_ARM_WACHT)
+
+
 def stil():
     """Laat de Bittle stilstaan (kbalance)."""
     stuur(P.CMD_STIL, P.PAUZE_NA_STOP)
@@ -156,12 +170,13 @@ def klauwhoek():
     return lees_hoeken()[P.KLAUW_JOINT]
 
 
-def foto():
-    """Neem een foto met de camera uit het tabblad Camera. Geeft een OpenCV-beeld (BGR); bij P.FOTO_BEWAREN ook bewaard."""
+def foto(bewaar=None):
+    """Neem een foto met de camera uit het tabblad Camera. Geeft een OpenCV-beeld (BGR).
+    Bewaard in fotos/ als P.FOTO_BEWAREN, tenzij bewaar=False (voor scripts die veel foto's na elkaar nemen)."""
     import cv2
     import numpy
     jpeg = _verzoek("/api/camera/photo")
-    if P.FOTO_BEWAREN:
+    if P.FOTO_BEWAREN if bewaar is None else bewaar:
         os.makedirs(P.FOTO_MAP, exist_ok=True)
         pad = os.path.join(P.FOTO_MAP, time.strftime("foto_%Y%m%d_%H%M%S.jpg"))
         with open(pad, "wb") as bestand:
@@ -170,6 +185,13 @@ def foto():
     if beeld is None:
         raise SystemExit("De camera stuurde geen bruikbare foto.")
     return beeld
+
+
+def camera_instellen(**waarden):
+    """Stel de camera in, bv. camera_instellen(brightness=1, aec=0, aec_value=300).
+    Namen: brightness, contrast, saturation, ae_level (-2..2), aec, awb (0/1), aec_value (0..1200)."""
+    controleer(robot=False, camera=True)
+    _vraag("/api/camera/control", {"settings": waarden})
 
 
 # ------------------------------------------------------------------ paneel
@@ -191,11 +213,44 @@ def toon(beeld):
     _verzoek("/api/main/image", ruw=data, type="application/octet-stream")
 
 
-def vraag(tekst):
-    """Stel een vraag in OUTPUT en wacht op het antwoord dat je typt in het invoerveld eronder. Geeft de tekst terug."""
+def toon_live(beeld):
+    """Vervang het live beeld boven OUTPUT (voor een lus: elke aanroep vervangt de vorige, er komt geen regel bij)."""
+    import cv2
+    gelukt, gecodeerd = cv2.imencode(".jpg", beeld)
+    if not gelukt:
+        raise SystemExit("toon_live(): dit beeld kan niet getoond worden.")
+    _verzoek("/api/main/live", ruw=gecodeerd.tobytes(), type="application/octet-stream")
+
+
+def kleurgrenzen():
+    """De HSV-grenzen zoals de schuifjes ze nu hebben: {kleur: [((h,s,v min), (h,s,v max)), ...]}.
+    Opgeslagen waarden: P.KLEURGRENZEN."""
+    return {kleur: [(tuple(laag), tuple(hoog)) for laag, hoog in stukken]
+            for kleur, stukken in _vraag("/api/kleur/grenzen")["limits"].items()}
+
+
+def zoekinstellingen():
+    """Alle schuifjes van het blok Zoekhouding en zones, zoals ze nu staan:
+    {arm, zone, scheiding, min_ver, min_dicht, soepeler, erode, dilateer, ver_erode, masker}.
+    Opgeslagen waarden: P.ZOEK_ARMHOEK, KIJKZONE, ZONE_SCHEIDING, MIN_OPPERVLAK_VER, MIN_OPPERVLAK_DICHT, VER_SOEPELER,
+    RUIS_ERODE, RUIS_DILATEER, RUIS_VER_ERODE, MASKER_TOON."""
+    return _vraag("/api/zoek")
+
+
+def kijkzone():
+    """Het deel van het beeld dat doorzocht wordt (0-1, van onder naar boven), zoals het schuifje nu staat.
+    Opgeslagen waarde: P.KIJKZONE."""
+    return float(zoekinstellingen()["zone"])
+
+
+def vraag(tekst, tussendoor=None):
+    """Stel een vraag in OUTPUT en wacht op het antwoord dat je typt in het invoerveld eronder. Geeft de tekst terug.
+    tussendoor: functie die tijdens het wachten telkens wordt aangeroepen (bv. om een live beeld te verversen)."""
     nummer = _vraag("/api/main/ask", {"text": tekst})["id"]
     while True:
         antwoord = _vraag(f"/api/main/answer?id={nummer}")
         if antwoord["answered"]:
             return antwoord["answer"]
+        if tussendoor is not None:
+            tussendoor()
         time.sleep(P.VRAAG_POLL)

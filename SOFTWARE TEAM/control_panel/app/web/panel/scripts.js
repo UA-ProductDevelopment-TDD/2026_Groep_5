@@ -40,9 +40,11 @@ function show(data) {
   $('lightCamera').classList.toggle('on', Boolean(data.camera));
   $('lightCamera').title = data.camera ? `Camera ${data.camera.host}` : 'Camera not connected: Camera tab → Connect';
   if ('blocked' in data) blocked = data.blocked;
-  if (data.lines.length) {
+  // Some answers (answer, stop) carry the whole output again: show every line only once.
+  const fresh = data.lines.filter(line => line.n > after);
+  if (fresh.length) {
     const output = $('scriptOutput'), atEnd = output.scrollTop + output.clientHeight >= output.scrollHeight - 4;
-    for (const line of data.lines) {
+    for (const line of fresh) {
       if (line.image) {
         const picture = new Image();
         picture.alt = 'Afbeelding van het script';
@@ -51,11 +53,21 @@ function show(data) {
         if (atEnd) picture.onload = () => { output.scrollTop = output.scrollHeight; };
       } else output.append(line.text + '\n');
     }
-    after = data.lines.at(-1).n;
+    after = fresh.at(-1).n;
     if (atEnd) output.scrollTop = output.scrollHeight;
   }
   showQuestion(data.question);
+  showLive(data.live);
   refreshButtons();
+}
+
+// A script that called robot.toon_live(): one picture above the output that the script keeps replacing.
+let liveNo = 0;
+function showLive(number) {
+  if (number === liveNo) return;
+  liveNo = number;
+  $('scriptLive').hidden = !number;
+  if (number) $('scriptLive').src = `/api/main/live?n=${number}`;
 }
 
 // A script that called vraag(): the input box under the output opens until the answer is sent.

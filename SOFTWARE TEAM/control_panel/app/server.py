@@ -23,8 +23,12 @@ from motion_export import build_motion, firmware_skill, python_motion, python_sc
 from scripting import ScriptRunner, validate_scripts
 import skills
 import camera
+import kleuren
+import zoekzone
 from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
+
+ARM_JOINT = 1   # joint of the arm in OpenCat's "i <joint> <angle>" (P.ARM in parameters.py)
 
 sim = None
 runner = None
@@ -910,11 +914,97 @@ def main_answer(body: dict):
     return main_script.status()
 
 
+kleur_live = kleuren.Live()
+
+
+@app.post('/api/main/live')
+async def main_live(request: Request):
+    """A picture the running script keeps replacing, shown above the output (kleur_afstellen.py)."""
+    return {'n': main_script.set_live(await request.body())}
+
+
+@app.get('/api/main/live')
+def main_live_get(n: int = 0):
+    kind, data = main_script.live()
+    return Response(data, media_type=kind, headers={'Cache-Control': 'no-store'})
+
+
+@app.get('/api/kleur/grenzen')
+def kleur_grenzen():
+    """The colour limits the sliders show now (what kleur_afstellen.py uses for its next photo)."""
+    return {'limits': kleur_live.get()}
+
+
+@app.post('/api/kleur/grenzen')
+def kleur_grenzen_set(body: dict):
+    return {'limits': kleur_live.set(body.get('limits'))}
+
+
+@app.post('/api/kleur/opslaan')
+def kleur_opslaan(body: dict):
+    """The Kleurgrenzen Opslaan button: write the limits into KLEURGRENZEN in parameters.py."""
+    kleur_live.set(body.get('limits'))
+    return {'limits': kleur_live.save()}
+
+
+zoek_live = zoekzone.Live()
+
+
+@app.get('/api/zoek')
+def zoek_get():
+    """The search posture the sliders show now: arm angle and viewing zone (robot.zoekhouding(), kleur_afstellen.py)."""
+    return zoek_live.get()
+
+
+@app.post('/api/zoek')
+def zoek_set(body: dict):
+    """Set the sliders' values; with move=true the arm goes to the new angle at once (when the robot is connected)."""
+    values = zoek_live.set(body.get('values'))
+    moved = False
+    if body.get('move') and relay.status()['robot_connected']:
+        relay.send(f"i {ARM_JOINT} {values['arm']}")
+        moved = True
+    return {**values, 'moved': moved}
+
+
+@app.post('/api/zoek/opslaan')
+def zoek_opslaan(body: dict):
+    """The Zoekhouding Opslaan button: write ZOEK_ARMHOEK and KIJKZONE into parameters.py."""
+    zoek_live.set(body.get('values'))
+    return zoek_live.save()
+
+
 @app.post('/api/camera/connected')
 def camera_connected(body: dict):
     """The Camera tab says which camera it shows (or none), so scripts take their photos from the same one."""
     relay.camera = camera.addresses(body['address']) if body.get('address') else None
     return relay.status()
+
+
+@app.get('/api/camera/settings')
+def camera_settings():
+    """CAMERA_INSTELLINGEN from the team's parameters.py."""
+    return {'settings': camera.saved_settings()}
+
+
+@app.post('/api/camera/settings')
+def camera_settings_save(body: dict):
+    """The Camera tab's Opslaan button: write CAMERA_INSTELLINGEN into parameters.py."""
+    return {'settings': camera.save_settings(body.get('settings'))}
+
+
+@app.post('/api/camera/control')
+def camera_control(body: dict):
+    """robot.camera_instellen(): send settings to the connected camera's /control."""
+    if not relay.camera:
+        raise ValueError('The camera is not connected. Open the Camera tab and press Connect first.')
+    values = camera.clean(body.get('settings'))
+    for name, value in values.items():
+        try:
+            httpx.get(f"{relay.camera['control']}/control", params={'var': name, 'val': value}, timeout=8).raise_for_status()
+        except httpx.HTTPError as error:
+            raise ValueError(f'Could not set {name} on the camera ({error}). Is the XIAO on and on the same Wi-Fi?') from None
+    return {'settings': values}
 
 
 @app.get('/api/camera/photo')

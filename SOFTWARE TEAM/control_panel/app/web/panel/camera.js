@@ -3,6 +3,10 @@
 const $ = id => document.getElementById(id);
 let camera = null;      // {stream, control} while connected
 let settings = [];
+// The settings the Opslaan button keeps (the server accepts exactly these).
+const SAVED = ['brightness', 'ae_level', 'aec', 'aec_value', 'contrast', 'saturation', 'awb', 'framesize', 'quality'];
+// Quick picks for the resolution: firmware framesize numbers (QVGA, VGA, SVGA).
+const RESOLUTIONS = [[6, '320×240'], [10, '640×480'], [11, '800×600']];
 
 function status(text, error = false) {
   $('cameraStatus').textContent = text;
@@ -38,6 +42,7 @@ function field(setting) {
 }
 
 function fill(state) {
+  for (const button of $('cameraResolutions').children) button.disabled = !camera;
   for (const input of document.querySelectorAll('#cameraSettings [data-var]')) {
     const value = state?.[input.dataset.var];
     input.disabled = !camera || value === undefined;
@@ -78,7 +83,7 @@ async function connect(event) {
   camera = address;
   tellServer(camera.host);
   status(`Connecting to ${camera.host}…`);
-  $('cameraDisconnect').disabled = $('cameraSnapshot').disabled = false;
+  $('cameraDisconnect').disabled = $('cameraSnapshot').disabled = $('cameraSave').disabled = false;
   const image = $('cameraImage');
   image.onload = () => { image.hidden = false; $('cameraEmpty').hidden = true; status(`Connected to ${camera.host}.`); };
   image.onerror = () => {
@@ -90,6 +95,42 @@ async function connect(event) {
     fill(await json(`${camera.control}/status`));
   } catch (error) {
     status(`No settings from ${camera.control}/status (${error.message}). Check the address.`, true);
+    return;
+  }
+  await restoreSaved();
+}
+
+// CAMERA_INSTELLINGEN from parameters.py goes back onto the camera on every connect.
+async function restoreSaved() {
+  const mine = camera;
+  try {
+    const saved = (await json('/api/camera/settings')).settings;
+    const names = Object.keys(saved);
+    if (!names.length) return;
+    for (const name of names) {
+      const response = await fetch(`${mine.control}/control?var=${encodeURIComponent(name)}&val=${saved[name]}`);
+      if (!response.ok) throw new Error(`the camera answered ${response.status} for ${name}`);
+    }
+    if (camera !== mine) return;
+    if ('framesize' in saved) reloadStream();   // a new resolution needs a fresh stream connection
+    fill(await json(`${mine.control}/status`));
+    status(`Connected to ${mine.host}. Saved settings restored (${names.length}).`);
+  } catch (error) {
+    status(`Could not restore the saved settings: ${error.message}`, true);
+  }
+}
+
+async function save() {
+  const values = {};
+  for (const name of SAVED) {
+    const input = document.querySelector(`#cameraSettings [data-var="${name}"]`);
+    if (input && !input.disabled) values[name] = input.type === 'checkbox' ? Number(input.checked) : Number(input.value);
+  }
+  try {
+    const saved = (await json('/api/camera/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({settings: values})})).settings;
+    status(`Saved ${Object.keys(saved).length} settings as CAMERA_INSTELLINGEN in parameters.py.`);
+  } catch (error) {
+    status(`Could not save: ${error.message}`, true);
   }
 }
 
@@ -109,7 +150,7 @@ function disconnect(tell = true) {
   $('cameraEmpty').hidden = false;
   if (camera) status('Not connected.');
   camera = null;
-  $('cameraDisconnect').disabled = $('cameraSnapshot').disabled = true;
+  $('cameraDisconnect').disabled = $('cameraSnapshot').disabled = $('cameraSave').disabled = true;
   fill(null);
 }
 
@@ -117,6 +158,16 @@ export async function startCamera() {
   try {
     settings = (await json('/web/panel/camera-settings.json')).settings;
     $('cameraSettings').replaceChildren(...settings.map(field));
+    $('cameraResolutions').replaceChildren(...RESOLUTIONS.map(([value, text]) => {
+      const button = Object.assign(document.createElement('button'), {type: 'button', textContent: text, disabled: true});
+      button.dataset.framesize = value;
+      button.addEventListener('click', async () => {
+        await send('framesize', value);
+        const select = document.querySelector('#cameraSettings [data-var="framesize"]');
+        if (select) select.value = value;
+      });
+      return button;
+    }));
     const fromParameters = await json('/api/camera/address');
     if (fromParameters.host) {
       $('cameraAddress').value = fromParameters.host;
@@ -127,5 +178,6 @@ export async function startCamera() {
   }
   $('cameraForm').addEventListener('submit', connect);
   $('cameraDisconnect').addEventListener('click', disconnect);
+  $('cameraSave').addEventListener('click', save);
   $('cameraSnapshot').addEventListener('click', () => camera && window.open(`${camera.control}/capture?t=${Date.now()}`, '_blank', 'noopener'));
 }
