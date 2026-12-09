@@ -253,17 +253,27 @@ Naar `archive/v1/` zodra die map er is.
 
 ---
 
-## 7. Tijdelijk kapot door de verhuizing naar archive/v1/
+## 7. Verhuizing naar archive/v1/ en het tabblad Python scripts
 
-Bekend en aanvaard; het wordt in de volgende stap opgelost.
+**Opgelost (stap "tabblad Python scripts"):** ▶ Run, de tests en de bronweergave wezen naar het verhuisde
+`hoofdalgoritme.py`. Het tabblad werkt nu met een dropdown:
 
-| Wat | Waarom | Gevolg |
-|---|---|---|
-| ▶ Run in het tabblad Python scripts | `control_panel/app/main_script.py:17` wijst naar `robot_scripts/hoofdalgoritme.py`, dat nu in `archive/v1/` staat | Run geeft de melding dat het bestand ontbreekt |
-| Broncode tonen in het tabblad (`/api/main?source=true`) | zelfde pad | geen broncode, fout bij ophalen |
-| `tests/test_main_script.py::EndpointTest::test_the_tab_shows_the_main_algorithm` | leest `MAIN_SCRIPT` | faalt |
-| `tests/test_main_script.py::AlgorithmTest` (2 tests) | `setUpClass` doet `import hoofdalgoritme` uit `robot_scripts` | falen |
-| Scripts in `archive/v1/` zelf | `import parameters as P` zoekt `parameters.py` in dezelfde map, die staat nu een map hoger | niet te draaien zonder aanpassing; archief is alleen om uit over te nemen |
+- Toont alle `.py` in `robot_scripts/` en submappen, gegroepeerd per map (groep "robot_scripts" voor de scripts direct
+  in die map). Niet getoond: `parameters.py`, `robot.py`, `archive/`.
+- De docstring staat als uitleg in het tabblad (geen broncode meer).
+- ▶ Run is grijs zolang wat in `NODIG` staat niet verbonden is ("Eerst tabblad Robot > Connect Bittle" of
+  "Eerst tabblad Camera > Connect"). De server weigert het ook zelf.
+- Een script zonder (geldige) `NODIG` vraagt robot én camera en krijgt een waarschuwing in de uitleg.
+- Valt een nodige verbinding weg tijdens het runnen, dan stopt het script en gaat `kbalance` in de rij van het paneel.
+  Let op: `kbalance` bereikt de robot alleen als het tabblad Robot nog verbonden is; valt Bluetooth zelf weg, dan blijft
+  het commando in de rij tot het tabblad weer verbindt.
+- Nieuw: `robot_scripts/robot.py` (enige verbinding, via het paneel) en `robot_scripts/test_paneel.py` (`kup`, dan
+  `kbalance`). `WACHT_NA_KUP = 2.0` staat in `parameters.py`.
+- Tests: `AlgorithmTest` (testte het verdwenen `hoofdalgoritme`) is vervallen; nieuw zijn de lijst-, `NODIG`-,
+  weiger- en wegvaltests in `tests/test_main_script.py`.
 
-Blijft werken: `RelayTest`, `RunTest` en de overige endpoint-tests (gebruiken tijdelijke scripts), `test_panel.py`
-(tijdelijke `parameters.py`), en `camera.py` (leest `CAMERA_BRON` uit `parameters.py`, dat blijft staan).
+**Nog niet gecontroleerd:** de endpoint-test (`EndpointTest`, heeft fastapi nodig; de `.venv` van het paneel is niet
+geïnstalleerd) en een run met de echte robot.
+
+**Blijft zo, bekend en aanvaard:** de scripts in `archive/v1/` kunnen niet draaien (`import parameters as P` zoekt
+`parameters.py` in dezelfde map, die staat een map hoger). Het archief is alleen om afgestelde waarden uit over te nemen.

@@ -51,18 +51,21 @@
   <section role="tabpanel" id="scripts" aria-labelledby="tab-scripts" hidden>
     <div class="scripts">
       <div class="scripts-bar">
-        <div><h2 id="scriptName">Main algorithm</h2><p class="note" id="scriptPath"></p></div>
+        <div>
+          <label class="script-pick">Script <select id="scriptSelect" aria-label="Script"></select></label>
+          <p class="note" id="scriptPath"></p>
+        </div>
         <span class="light" id="lightRobot">Robot</span>
         <span class="light" id="lightCamera">Camera</span>
-        <button type="button" class="primary" id="scriptRun">▶ Run</button>
+        <button type="button" class="primary" id="scriptRun" disabled>▶ Run</button>
         <button type="button" class="danger" id="scriptStop" disabled>■ Stop</button>
       </div>
       <p class="status" id="scriptStatus"></p>
       <div class="scripts-body">
-        <section><h3>What runs</h3><pre class="code" id="scriptSource">Loading…</pre></section>
+        <section><h3>Uitleg</h3><pre class="code" id="scriptDoc">Laden…</pre></section>
         <section><h3>Output</h3><pre class="output" id="scriptOutput"></pre></section>
       </div>
-      <p class="note">Connect the robot (Robot tab) and the camera (Camera tab) first. The script sends its commands through the Robot tab's connection and takes single photos from the camera; ■ Stop ends it and sends <code>kbalance</code>. To change what runs, edit the file in your editor: this view reloads it each time you open the tab or press ▶.</p>
+      <p class="note">Kies een script. ▶ Run werkt pas als wat het script nodig heeft (<code>NODIG</code>: robot en/of camera) verbonden is. Het script stuurt zijn commando's via de verbinding van het tabblad Robot en neemt foto's van de camera. ■ Stop beëindigt het en stuurt <code>kbalance</code>; valt een nodige verbinding weg tijdens het runnen, dan gebeurt dat vanzelf. De lijst wordt opnieuw geladen als je dit tabblad opent of op ▶ drukt.</p>
     </div>
   </section>
 </main>

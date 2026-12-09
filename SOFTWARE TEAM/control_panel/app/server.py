@@ -23,7 +23,7 @@ from motion_export import build_motion, firmware_skill, python_motion, python_sc
 from scripting import ScriptRunner, validate_scripts
 import skills
 import camera
-from main_script import MainScript, RobotRelay
+from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
 
 sim = None
@@ -822,19 +822,26 @@ def camera_address(text: str = ''):
     return {**camera.addresses(source), 'from_parameters': not text}
 
 
-# Python scripts tab: the team's main algorithm, linked to the Robot tab's Bluetooth and the Camera tab's camera.
+# Python scripts tab: the team's scripts, linked to the Robot tab's Bluetooth and the Camera tab's camera.
 relay = RobotRelay()
 main_script = MainScript(relay)
 
 
+@app.get('/api/robot-scripts')
+def scripts_list():
+    """(/api/scripts is the Studio's own code panel.) Every script in robot_scripts and its subfolders (not archive/, parameters.py, robot.py), per folder."""
+    return {'groups': list_scripts(main_script.root)}
+
+
 @app.get('/api/main')
-def main_status(after: int = 0, source: bool = False):
-    return {**main_script.status(after), **relay.status(), **({'source': main_script.source()} if source else {})}
+def main_status(after: int = 0, script: str = ''):
+    """Output and connections; with `script`, also what must be connected before that script can run."""
+    return {**main_script.status(after), **relay.status(), **({'blocked': main_script.blocked(script)} if script else {})}
 
 
 @app.post('/api/main/run')
-def main_run(request: Request):
-    main_script.run(str(request.base_url).rstrip('/'))
+def main_run(request: Request, body: dict):
+    main_script.run(str(request.base_url).rstrip('/'), body.get('script', ''))
     return main_script.status()
 
 

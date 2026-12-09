@@ -42,6 +42,7 @@ CMD_STIL = "kbalance"       # (A) stilstaan
 CMD_RECHT = "kup"           # rechtstaan
 CMD_RUST = "d"              # servo's uit (op het einde)
 PAUZE_NA_STOP = 0.5         # (V) stabiel staan na elke beweging
+WACHT_NA_KUP = 2.0          # (V) s wachten tot hij rechtstaat na "kup" (test_paneel.py)
 
 # ============================================================ MAT (zie "De mat" in het overzicht)
 # Oorsprong (0,0) = binnenkant van de linker onderhoek van de tape. x naar rechts, y naar boven.

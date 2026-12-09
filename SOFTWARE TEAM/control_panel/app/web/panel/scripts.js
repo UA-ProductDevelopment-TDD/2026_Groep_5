@@ -1,6 +1,8 @@
-// Python scripts tab: shows the team's main algorithm as text and runs it with ▶; the server streams its output.
+// Python scripts tab: pick a script from robot_scripts (per folder), read its docstring, run it with ▶.
+// ▶ stays grey until what the script needs (NODIG: robot and/or camera) is connected; the server streams the output
+// and stops the script (and sends kbalance) when a connection it needs drops.
 const $ = id => document.getElementById(id);
-let after = 0, running = false;
+let after = 0, running = false, scripts = new Map(), blocked = '', problem = '';
 
 function status(text, error = false) {
   $('scriptStatus').textContent = text;
@@ -14,60 +16,95 @@ async function call(url, options) {
   return data;
 }
 
+const chosen = () => scripts.get($('scriptSelect').value);
+
+function refreshButtons() {
+  $('scriptRun').disabled = running || !chosen() || Boolean(blocked);
+  $('scriptStop').disabled = !running;
+  $('scriptSelect').disabled = running;
+  if (!running) status(problem || (chosen() ? blocked : ''), Boolean(problem));
+}
+
+function describe() {
+  const script = chosen();
+  $('scriptPath').textContent = script
+    ? `SOFTWARE TEAM/robot_scripts/${script.id}   ·   NODIG: ${script.needs.join(', ') || 'niets'}` : '';
+  $('scriptDoc').textContent = script ? (script.doc || '(dit script heeft geen docstring)') : 'Geen scripts gevonden in robot_scripts.';
+  if (script && script.warning) $('scriptDoc').textContent += `\n\n⚠ ${script.warning}`;
+}
+
 function show(data) {
   running = data.running;
-  $('scriptRun').disabled = running;
-  $('scriptStop').disabled = !running;
-  $('scriptName').textContent = data.file;
-  $('scriptPath').textContent = `SOFTWARE TEAM/${data.folder}/${data.file}`;
   $('lightRobot').classList.toggle('on', data.robot_connected);
   $('lightRobot').title = data.robot_connected ? `Robot connected (${data.transport})` : 'Robot not connected: Robot tab → Connect Bittle';
   $('lightCamera').classList.toggle('on', Boolean(data.camera));
   $('lightCamera').title = data.camera ? `Camera ${data.camera.host}` : 'Camera not connected: Camera tab → Connect';
+  if ('blocked' in data) blocked = data.blocked;
   if (data.lines.length) {
     const output = $('scriptOutput'), atEnd = output.scrollTop + output.clientHeight >= output.scrollHeight - 4;
     output.textContent += data.lines.map(line => line.text).join('\n') + '\n';
     after = data.lines.at(-1).n;
     if (atEnd) output.scrollTop = output.scrollHeight;
   }
+  refreshButtons();
+}
+
+async function loadList() {
+  const keep = $('scriptSelect').value;
+  const {groups} = await call('/api/robot-scripts');
+  scripts = new Map();
+  const select = $('scriptSelect');
+  select.replaceChildren();
+  for (const {group, scripts: items} of groups) {
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = group;
+    for (const item of items) {
+      scripts.set(item.id, item);
+      optgroup.append(new Option(item.name, item.id));
+    }
+    select.append(optgroup);
+  }
+  if (scripts.has(keep)) select.value = keep;
+  describe();
 }
 
 async function reload() {
   try {
-    const data = await call('/api/main?source=true&after=0');
-    $('scriptSource').textContent = data.source;
-    $('scriptOutput').textContent = '';
-    after = 0;
-    show(data);
-    if (!running) status('');
+    await loadList();
+    await poll(false);
   } catch (error) {
-    $('scriptSource').textContent = '';
-    status(error.message, true);
+    problem = error.message;
+    refreshButtons();
   }
 }
 
-async function poll() {
-  try { show(await call(`/api/main?after=${after}`)); } catch {}
-  setTimeout(poll, running ? 300 : 1000);
+async function poll(again = true) {
+  try {
+    const script = $('scriptSelect').value;
+    show(await call(`/api/main?after=${after}${script ? `&script=${encodeURIComponent(script)}` : ''}`));
+  } catch {}
+  if (again) setTimeout(poll, running ? 300 : 1000);
 }
 
 async function run() {
-  status('');
+  problem = '';
   try {
-    await reload();  // show exactly the text that is about to run
+    await loadList();
+    const script = $('scriptSelect').value;
     $('scriptOutput').textContent = '';
     after = 0;
-    show(await call('/api/main/run', {method: 'POST'}));
-  } catch (error) { status(error.message, true); }
+    show(await call('/api/main/run', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({script})}));
+  } catch (error) { problem = error.message; refreshButtons(); }
 }
 
 async function stop() {
-  try { show(await call('/api/main/stop', {method: 'POST'})); } catch (error) { status(error.message, true); }
+  try { show(await call('/api/main/stop', {method: 'POST'})); } catch (error) { problem = error.message; refreshButtons(); }
 }
 
 export function startScripts() {
   $('scriptRun').addEventListener('click', run);
   $('scriptStop').addEventListener('click', stop);
+  $('scriptSelect').addEventListener('change', () => { problem = ''; describe(); blocked = 'Even kijken…'; refreshButtons(); poll(false); });
   reload();
   poll();
   return {reload};
