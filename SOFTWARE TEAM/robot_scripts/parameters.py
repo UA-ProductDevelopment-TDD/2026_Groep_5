@@ -79,13 +79,18 @@ KLEUR_VOLGORDE = ["blauw", "rood", "groen", "geel"]   # (A) vaste volgorde; plek
 #        wit/blauw laptopscherm niet meetelt.
 # Geel en groen: uit lego_kleur.py, nog NIET getest op echte foto's (M).
 # Let op: die foto's zijn met de laptopwebcam gemaakt. Met de XIAO opnieuw afstellen (M):
-#   kleur_blokjes.py  ->  AFSTELLEN = True
-KLEUREN = {
+#   kleur/kleur_afstellen.py  ->  tabblad Camera > Kleurgrenzen (schuifjes) > Opslaan
+# Per kleur een lijst van stukken ((h,s,v min), (h,s,v max)); rood heeft er twee (tint loopt om bij 179 -> 0).
+KLEURGRENZEN = {
     "rood":  [((0, 90, 45), (12, 255, 255)), ((165, 90, 45), (179, 255, 255))],
     "blauw": [((100, 40, 35), (128, 255, 160))],
     "geel":  [((20, 120, 100), (35, 255, 255))],
     "groen": [((40, 80, 50), (85, 255, 255))],
 }
+KLEUR_AFSTEL_PAUZE = 0.2    # (V) s tussen 2 foto's in kleur_afstellen.py
+KLEUR_RUIS_KERNEL = 3       # (V) pixels: kleine vlekjes in het masker wegpoetsen (oneven getal)
+KADER_DIKTE = 2             # (V) pixels: dikte van het kader om een gevonden blokje
+KADER_KLEUREN = {"rood": (0, 0, 255), "blauw": (255, 0, 0), "geel": (0, 255, 255), "groen": (0, 200, 0)}   # BGR, enkel voor het kader
 MIN_DEEL = 0.002            # vlekjes kleiner dan 0,2% van het beeld negeren (ruis)
 MIDDEN_MARGE = 0.15         # (V) blokje is "midden" binnen +-15% van de beeldbreedte
 # Grijppositie (M): waar het blokje in beeld staat als het precies onder de klauw ligt.

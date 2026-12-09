@@ -41,6 +41,11 @@
         <p class="note">Read from the camera on connect; each change is sent at once. They reset when the camera restarts. <b>Opslaan</b> keeps the main seven (brightness, exposure level, exposure + auto, contrast, saturation, auto white balance) in <code>parameters.py</code>; they are put back on every connect.</p>
         <p><button type="button" id="cameraSave" disabled title="Save brightness, exposure, contrast, saturation and white balance as CAMERA_INSTELLINGEN in parameters.py">Opslaan</button></p>
         <div id="cameraSettings"></div>
+        <h2 class="kleur-kop">Kleurgrenzen</h2>
+        <p class="note">HSV-grenzen per kleur voor <code>kleur/kleur_afstellen.py</code>. Elke wijziging werkt bij de volgende foto van het script. <b>Opslaan</b> zet ze als <code>KLEURGRENZEN</code> in <code>parameters.py</code>.</p>
+        <p><label>Kleur <select id="kleurKies" aria-label="Kleur"></select></label> <button type="button" id="kleurSave">Opslaan</button></p>
+        <p id="kleurStatus" class="status"></p>
+        <div id="kleurSliders"></div>
       </aside>
     </div>
   </section>
@@ -62,6 +67,7 @@
         <button type="button" class="danger" id="scriptStop" disabled>■ Stop</button>
       </div>
       <p class="status" id="scriptStatus"></p>
+      <img id="scriptLive" class="live" alt="Live beeld van het script" hidden>
       <div class="scripts-body">
         <section><h3>Uitleg</h3><pre class="code" id="scriptDoc">Laden…</pre></section>
         <section><h3>Output</h3><pre class="output" id="scriptOutput"></pre>

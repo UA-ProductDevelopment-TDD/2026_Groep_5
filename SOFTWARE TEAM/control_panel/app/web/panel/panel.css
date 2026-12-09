@@ -31,6 +31,14 @@ main { flex: 1; max-width: none; margin: 0; padding: 0; min-height: 0; }
 .setting.range input { width: 110px; }
 .setting output { color: var(--muted); text-align: right; }
 
+.kleur-kop { margin: 18px 0 4px; font-size: 15px; padding-top: 12px; border-top: 1px solid var(--line); }
+#kleurSliders h3 { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+.kleur-rij { display: grid; grid-template-columns: 1fr 70px 26px 70px 26px; gap: 4px; align-items: center; font-size: 12px; padding: 4px 0; border-top: 1px solid var(--line); }
+.kleur-rij input { width: 70px; }
+.kleur-rij output { color: var(--muted); text-align: right; }
+.live { display: block; max-width: 100%; max-height: 40vh; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; align-self: flex-start; }
+.live[hidden] { display: none; }
+
 .placeholder { max-width: 640px; margin: 40px auto; padding: 0 16px; color: var(--muted); }
 .placeholder h2 { color: var(--text); }
 

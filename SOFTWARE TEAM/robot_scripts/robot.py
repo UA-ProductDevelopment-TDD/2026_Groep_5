@@ -18,12 +18,14 @@ Bewegen
 Lezen
   lees_hoeken()         lijst van 16 servohoeken (index = servonummer), zoals de Bittle ze meldt na "j"
   klauwhoek()           de hoek van de klauw (joint 2)
-  foto()                een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/
+  foto(bewaar=None)     een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/ (bewaar=False: niet)
+  kleurgrenzen()        de HSV-grenzen van de schuifjes in het tabblad Camera, op dit moment
   camera_instellen(**w) camera aanpassen, bv. brightness=1, aec=0, aec_value=300, awb=0
                         (opgeslagen waarden: P.CAMERA_INSTELLINGEN; het paneel zet ze terug bij Connect)
 
 Paneel
   toon(beeld)           een afbeelding tonen in OUTPUT (OpenCV-beeld, JPEG/PNG-bytes of bestandspad)
+  toon_live(beeld)      vervangt het live beeld boven OUTPUT (voor lussen)
   vraag(tekst)          wacht op een antwoord dat je typt in het invoerveld onder OUTPUT
 
   controleer(robot, camera)   stopt met een duidelijke uitleg als wat het script nodig heeft niet verbonden is
@@ -158,12 +160,13 @@ def klauwhoek():
     return lees_hoeken()[P.KLAUW_JOINT]
 
 
-def foto():
-    """Neem een foto met de camera uit het tabblad Camera. Geeft een OpenCV-beeld (BGR); bij P.FOTO_BEWAREN ook bewaard."""
+def foto(bewaar=None):
+    """Neem een foto met de camera uit het tabblad Camera. Geeft een OpenCV-beeld (BGR).
+    Bewaard in fotos/ als P.FOTO_BEWAREN, tenzij bewaar=False (voor scripts die veel foto's na elkaar nemen)."""
     import cv2
     import numpy
     jpeg = _verzoek("/api/camera/photo")
-    if P.FOTO_BEWAREN:
+    if P.FOTO_BEWAREN if bewaar is None else bewaar:
         os.makedirs(P.FOTO_MAP, exist_ok=True)
         pad = os.path.join(P.FOTO_MAP, time.strftime("foto_%Y%m%d_%H%M%S.jpg"))
         with open(pad, "wb") as bestand:
@@ -198,6 +201,22 @@ def toon(beeld):
     if len(data) > P.BEELD_MAX_BYTES:
         raise SystemExit(f"toon(): de afbeelding is groter dan {P.BEELD_MAX_BYTES} bytes.")
     _verzoek("/api/main/image", ruw=data, type="application/octet-stream")
+
+
+def toon_live(beeld):
+    """Vervang het live beeld boven OUTPUT (voor een lus: elke aanroep vervangt de vorige, er komt geen regel bij)."""
+    import cv2
+    gelukt, gecodeerd = cv2.imencode(".jpg", beeld)
+    if not gelukt:
+        raise SystemExit("toon_live(): dit beeld kan niet getoond worden.")
+    _verzoek("/api/main/live", ruw=gecodeerd.tobytes(), type="application/octet-stream")
+
+
+def kleurgrenzen():
+    """De HSV-grenzen zoals de schuifjes ze nu hebben: {kleur: [((h,s,v min), (h,s,v max)), ...]}.
+    Opgeslagen waarden: P.KLEURGRENZEN."""
+    return {kleur: [(tuple(laag), tuple(hoog)) for laag, hoog in stukken]
+            for kleur, stukken in _vraag("/api/kleur/grenzen")["limits"].items()}
 
 
 def vraag(tekst):

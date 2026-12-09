@@ -1,5 +1,6 @@
 import { startCamera } from './camera.js';
 import { startScripts } from './scripts.js';
+import { startKleurgrenzen } from './kleurgrenzen.js';
 
 const tabs = [...document.querySelectorAll('[role=tab]')];
 
@@ -20,5 +21,6 @@ for (const tab of tabs) tab.addEventListener('click', () => show(tab.dataset.tab
 addEventListener('hashchange', () => show(location.hash.slice(1)));
 show(location.hash.slice(1));
 startCamera();
+startKleurgrenzen();
 const scripts = startScripts();
 document.getElementById('tab-scripts').addEventListener('click', () => scripts.reload());

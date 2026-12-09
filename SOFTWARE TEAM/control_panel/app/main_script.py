@@ -31,6 +31,10 @@ ROOT_GROUP = 'robot_scripts'                # group name for the scripts that si
 BLOCKED_TEXT = {'robot': 'Eerst tabblad Robot > Connect Bittle', 'camera': 'Eerst tabblad Camera > Connect'}
 
 
+def _image_kind(data):
+    return 'image/jpeg' if data[:2] == b'\xff\xd8' else 'image/png' if data[:8] == b'\x89PNG\r\n\x1a\n' else None
+
+
 def read_script(path, root):
     """What the tab shows about one script, read from its text without running it:
     id (path below root), name, group, docstring and NODIG. A script without a usable NODIG needs both
@@ -164,6 +168,8 @@ class MainScript:
         self.images = {}            # line number -> (media type, bytes) of the pictures shown in the output
         self.question = None        # {'id', 'text', 'answer'} while a script waits for a typed answer
         self.question_id = 0
+        self.live_image = None      # (media type, bytes) of the picture a script keeps replacing
+        self.live_no = 0
 
     def _log(self, text, image=None):
         with self.lock:
@@ -183,10 +189,28 @@ class MainScript:
             raise ValueError('Er draait geen script.')
         if len(data) > MAX_IMAGE_BYTES:
             raise ValueError('De afbeelding is te groot.')
-        kind = 'image/jpeg' if data[:2] == b'\xff\xd8' else 'image/png' if data[:8] == b'\x89PNG\r\n\x1a\n' else None
+        kind = _image_kind(data)
         if kind is None:
             raise ValueError('Alleen JPEG of PNG.')
         return self._log('', image=(kind, data))
+
+    def set_live(self, data):
+        """One picture that a running script keeps replacing (shown above the output, never added to it)."""
+        if not self.running():
+            raise ValueError('Er draait geen script.')
+        kind = _image_kind(data)
+        if len(data) > MAX_IMAGE_BYTES or kind is None:
+            raise ValueError('Alleen JPEG of PNG, niet te groot.')
+        with self.lock:
+            self.live_no += 1
+            self.live_image = (kind, data)
+            return self.live_no
+
+    def live(self):
+        with self.lock:
+            if self.live_image is None:
+                raise ValueError('Er is geen live beeld.')
+            return self.live_image
 
     def image(self, number):
         with self.lock:
@@ -245,6 +269,7 @@ class MainScript:
             self.lines.clear()
             self.images.clear()
             self.question = None
+            self.live_image = None
         self.script = info['id']
         self._log(f'▶ {info["name"]} gestart')
         env = {**os.environ, 'PANEEL_URL': server_url, 'PYTHONIOENCODING': 'utf-8', 'PYTHONUNBUFFERED': '1',
@@ -288,5 +313,6 @@ class MainScript:
         with self.lock:
             lines = [line for line in self.lines if line['n'] > after]
             asking = self.question['text'] if self.question and self.question['answer'] is None else None
+            live = self.live_no if self.live_image is not None else 0
         return {'script': self.script, 'running': self.running(), 'exit_code': self.exit_code, 'lines': lines,
-                'question': asking if self.running() else None}
+                'question': asking if self.running() else None, 'live': live}

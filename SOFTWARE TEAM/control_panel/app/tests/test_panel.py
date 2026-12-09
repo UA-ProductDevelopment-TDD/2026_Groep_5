@@ -2,6 +2,7 @@
 import gzip
 import json
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +11,7 @@ from fastapi.testclient import TestClient
 
 import camera
 import engine
+import kleuren
 import server
 
 PANEL = engine.ROOT / 'web' / 'panel'
@@ -77,6 +79,59 @@ class SavedCameraSettingsTest(unittest.TestCase):
             self.assertEqual(client.post('/api/camera/control', json={'settings': {'aec': 0}}).status_code, 400)
 
 
+class KleurGrenzenTest(unittest.TestCase):
+    SAMPLE = 'A = 1\nKLEURGRENZEN = {\n    "rood": [((0, 90, 45), (12, 255, 255)), ((165, 90, 45), (179, 255, 255))],\n    "blauw": [((100, 40, 35), (128, 255, 160))],\n}\nB = 2\n'
+
+    def test_save_rewrites_only_its_block(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            path.write_text(self.SAMPLE, encoding='utf-8')
+            self.assertEqual(kleuren.saved_limits(path)['rood'][1], [[165, 90, 45], [179, 255, 255]])
+            kleuren.save_limits({'blauw': [[[90, 10, 20], [130, 200, 150]]]}, path)
+            text = path.read_text(encoding='utf-8')
+            self.assertEqual(kleuren.saved_limits(path), {'blauw': [[[90, 10, 20], [130, 200, 150]]]})
+            self.assertTrue(text.startswith('A = 1\nKLEURGRENZEN = {') and text.endswith('B = 2\n'))
+            self.assertEqual(text.count('KLEURGRENZEN'), 1)
+
+    def test_bad_values_are_refused(self):
+        good = [[[0, 0, 0], [10, 10, 10]]]
+        for bad in ({}, {'paars': good}, {'rood': []}, {'rood': [[[0, 0, 0], [180, 0, 0]]]}, {'rood': [[[0, 0, 0], [0, 256, 0]]]},
+                    {'rood': [[[5, 0, 0], [4, 0, 0]]]}, {'rood': [[[0, 0], [1, 1]]]}, {'rood': [[[True, 0, 0], [1, 1, 1]]]}, [1]):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                kleuren.clean(bad)
+
+    def test_real_parameters_file_and_routes(self):
+        real = kleuren.saved_limits()
+        self.assertEqual(set(real), set(kleuren.COLOURS))
+        self.assertEqual(len(real['rood']), 2)
+        with TestClient(server.app) as client:
+            server.kleur_live = kleuren.Live()
+            self.assertEqual(client.get('/api/kleur/grenzen').json()['limits'], real)
+            changed = {**real, 'geel': [[[21, 121, 101], [34, 254, 254]]]}
+            self.assertEqual(client.post('/api/kleur/grenzen', json={'limits': changed}).status_code, 200)
+            self.assertEqual(client.get('/api/kleur/grenzen').json()['limits']['geel'], changed['geel'])
+            self.assertEqual(client.post('/api/kleur/grenzen', json={'limits': {'rood': []}}).status_code, 400)
+            server.kleur_live = kleuren.Live()   # the test must not leave its slider values behind
+
+    def test_script_boxes_the_colours(self):
+        import numpy
+        sys.path.insert(0, str(kleuren.PARAMETERS.parent))
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location('kleur_afstellen', kleuren.PARAMETERS.parent / 'kleur' / 'kleur_afstellen.py')
+            script = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(script)
+        finally:
+            sys.path.remove(str(kleuren.PARAMETERS.parent))
+        image = numpy.full((200, 300, 3), 128, numpy.uint8)           # grey: no colour
+        image[20:60, 20:80] = (0, 0, 255)                              # red (BGR)
+        image[100:140, 150:200] = (110, 50, 30)                        # dark blue (the real limits want V <= 160)
+        image[150:152, 5:7] = (0, 0, 255)                              # a speck below MIN_DEEL
+        found = script.vind_blokjes(image, {k: [(tuple(a), tuple(b)) for a, b in v] for k, v in kleuren.saved_limits().items()})
+        self.assertEqual(sorted((c, x, y, w, h) for c, x, y, w, h in found), [('blauw', 150, 100, 50, 40), ('rood', 20, 20, 60, 40)])
+        self.assertEqual(script.NODIG, ['camera'])
+
+
 class CameraSettingsTest(unittest.TestCase):
     def test_settings_match_the_firmware(self):
         """Every setting the tab offers is one the firmware page offers, with its range and options."""
@@ -113,7 +168,7 @@ class PanelRoutesTest(unittest.TestCase):
             # The Robot and Simulation tabs reuse the existing pages rather than copies.
             for source in re.findall(r'data-src="([^"]+)"', page.text):
                 self.assertEqual(client.get(source).status_code, 200, source)
-            for name in ('panel.js', 'camera.js', 'panel.css', 'camera-settings.json'):
+            for name in ('panel.js', 'camera.js', 'kleurgrenzen.js', 'panel.css', 'camera-settings.json'):
                 self.assertEqual(client.get(f'/web/panel/{name}').status_code, 200, name)
 
     def test_camera_address_route(self):

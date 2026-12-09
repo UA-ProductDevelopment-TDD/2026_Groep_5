@@ -55,7 +55,17 @@ function show(data) {
     if (atEnd) output.scrollTop = output.scrollHeight;
   }
   showQuestion(data.question);
+  showLive(data.live);
   refreshButtons();
+}
+
+// A script that called robot.toon_live(): one picture above the output that the script keeps replacing.
+let liveNo = 0;
+function showLive(number) {
+  if (number === liveNo) return;
+  liveNo = number;
+  $('scriptLive').hidden = !number;
+  if (number) $('scriptLive').src = `/api/main/live?n=${number}`;
 }
 
 // A script that called vraag(): the input box under the output opens until the answer is sent.

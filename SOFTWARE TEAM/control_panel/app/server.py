@@ -23,6 +23,7 @@ from motion_export import build_motion, firmware_skill, python_motion, python_sc
 from scripting import ScriptRunner, validate_scripts
 import skills
 import camera
+import kleuren
 from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
 
@@ -908,6 +909,39 @@ def main_answer_get(id: int):
 def main_answer(body: dict):
     main_script.answer(body.get('text', ''))
     return main_script.status()
+
+
+kleur_live = kleuren.Live()
+
+
+@app.post('/api/main/live')
+async def main_live(request: Request):
+    """A picture the running script keeps replacing, shown above the output (kleur_afstellen.py)."""
+    return {'n': main_script.set_live(await request.body())}
+
+
+@app.get('/api/main/live')
+def main_live_get(n: int = 0):
+    kind, data = main_script.live()
+    return Response(data, media_type=kind, headers={'Cache-Control': 'no-store'})
+
+
+@app.get('/api/kleur/grenzen')
+def kleur_grenzen():
+    """The colour limits the sliders show now (what kleur_afstellen.py uses for its next photo)."""
+    return {'limits': kleur_live.get()}
+
+
+@app.post('/api/kleur/grenzen')
+def kleur_grenzen_set(body: dict):
+    return {'limits': kleur_live.set(body.get('limits'))}
+
+
+@app.post('/api/kleur/opslaan')
+def kleur_opslaan(body: dict):
+    """The Kleurgrenzen Opslaan button: write the limits into KLEURGRENZEN in parameters.py."""
+    kleur_live.set(body.get('limits'))
+    return {'limits': kleur_live.save()}
 
 
 @app.post('/api/camera/connected')
