@@ -49,6 +49,34 @@ class CameraAddressTest(unittest.TestCase):
         self.assertTrue(camera.default_source().startswith('http'))
 
 
+class SavedCameraSettingsTest(unittest.TestCase):
+    def test_save_rewrites_only_its_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            path.write_text('A = 1\nCAMERA_BRON = 0   # webcam\nB = 2\n', encoding='utf-8')
+            camera.save_settings({'brightness': 1, 'aec': 0}, path)
+            self.assertEqual(camera.saved_settings(path), {'brightness': 1, 'aec': 0})
+            camera.save_settings({'awb': 1}, path)
+            text = path.read_text(encoding='utf-8')
+            self.assertEqual(camera.saved_settings(path), {'awb': 1})
+            self.assertEqual(text.count('CAMERA_INSTELLINGEN'), 1)
+            self.assertTrue(text.startswith('A = 1\nCAMERA_BRON = 0   # webcam\nCAMERA_INSTELLINGEN'))
+            self.assertTrue(text.endswith('B = 2\n'))
+
+    def test_bad_values_are_refused(self):
+        for bad in ({'nope': 1}, {'brightness': 3}, {'aec': 'x'}, {'aec_value': 1201}, {'awb': True}, [1]):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                camera.clean(bad)
+
+    def test_routes_and_real_parameters_file(self):
+        self.assertEqual(camera.saved_settings(), camera.clean(camera.saved_settings()))
+        with TestClient(server.app) as client:
+            self.assertIn('settings', client.get('/api/camera/settings').json())
+            self.assertEqual(client.post('/api/camera/settings', json={'settings': {'brightness': 9}}).status_code, 400)
+            server.relay.camera = None
+            self.assertEqual(client.post('/api/camera/control', json={'settings': {'aec': 0}}).status_code, 400)
+
+
 class CameraSettingsTest(unittest.TestCase):
     def test_settings_match_the_firmware(self):
         """Every setting the tab offers is one the firmware page offers, with its range and options."""

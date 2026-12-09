@@ -38,7 +38,8 @@
       </div>
       <aside class="camera-settings">
         <h2>Camera settings</h2>
-        <p class="note">Read from the camera on connect; each change is sent at once. They reset when the camera restarts.</p>
+        <p class="note">Read from the camera on connect; each change is sent at once. They reset when the camera restarts. <b>Opslaan</b> keeps the main seven (brightness, exposure level, exposure + auto, contrast, saturation, auto white balance) in <code>parameters.py</code>; they are put back on every connect.</p>
+        <p><button type="button" id="cameraSave" disabled title="Save brightness, exposure, contrast, saturation and white balance as CAMERA_INSTELLINGEN in parameters.py">Opslaan</button></p>
         <div id="cameraSettings"></div>
       </aside>
     </div>

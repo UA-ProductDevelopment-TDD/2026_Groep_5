@@ -29,6 +29,9 @@ BALANS_UIT = True           # auto-balance (gyroscoop) UIT tijdens elk script: m
 CAMERA_BRON = "http://172.20.10.12:81/stream"   # XIAO op de iPhone-hotspot. Android: "http://10.83.213.103:81/stream". 0 = webcam pc
 CAMERA_VAST_ZETTEN = False   # witbalans en belichting van de XIAO vastzetten (stabielere kleuren)
 CAMERA_RESOLUTIE = 6        # XIAO framesize: 5 = QVGA 320x240, 6 = CIF 400x296, 8 = VGA 640x480
+CAMERA_INSTELLINGEN = {"brightness": -2, "ae_level": 0, "aec": 1, "aec_value": 490, "contrast": 0, "saturation": 2, "awb": 1}   # tabblad Camera > Opslaan
+                            # Namen zoals de firmware: brightness, contrast, saturation (-2..2), ae_level (-2..2),
+                            # aec (0/1 auto-belichting), aec_value (0..1200), awb (0/1 auto-witbalans)
 TOON_BEELD = True           # venster met het camerabeeld + wat de robot ziet
 
 # ============================================================ GANG (Petoi-commando's)

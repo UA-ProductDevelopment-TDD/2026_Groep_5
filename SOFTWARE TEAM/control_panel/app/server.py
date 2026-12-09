@@ -917,6 +917,32 @@ def camera_connected(body: dict):
     return relay.status()
 
 
+@app.get('/api/camera/settings')
+def camera_settings():
+    """CAMERA_INSTELLINGEN from the team's parameters.py."""
+    return {'settings': camera.saved_settings()}
+
+
+@app.post('/api/camera/settings')
+def camera_settings_save(body: dict):
+    """The Camera tab's Opslaan button: write CAMERA_INSTELLINGEN into parameters.py."""
+    return {'settings': camera.save_settings(body.get('settings'))}
+
+
+@app.post('/api/camera/control')
+def camera_control(body: dict):
+    """robot.camera_instellen(): send settings to the connected camera's /control."""
+    if not relay.camera:
+        raise ValueError('The camera is not connected. Open the Camera tab and press Connect first.')
+    values = camera.clean(body.get('settings'))
+    for name, value in values.items():
+        try:
+            httpx.get(f"{relay.camera['control']}/control", params={'var': name, 'val': value}, timeout=8).raise_for_status()
+        except httpx.HTTPError as error:
+            raise ValueError(f'Could not set {name} on the camera ({error}). Is the XIAO on and on the same Wi-Fi?') from None
+    return {'settings': values}
+
+
 @app.get('/api/camera/photo')
 def camera_photo():
     if not relay.camera:

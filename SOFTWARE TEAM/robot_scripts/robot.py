@@ -19,6 +19,8 @@ Lezen
   lees_hoeken()         lijst van 16 servohoeken (index = servonummer), zoals de Bittle ze meldt na "j"
   klauwhoek()           de hoek van de klauw (joint 2)
   foto()                een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/
+  camera_instellen(**w) camera aanpassen, bv. brightness=1, aec=0, aec_value=300, awb=0
+                        (opgeslagen waarden: P.CAMERA_INSTELLINGEN; het paneel zet ze terug bij Connect)
 
 Paneel
   toon(beeld)           een afbeelding tonen in OUTPUT (OpenCV-beeld, JPEG/PNG-bytes of bestandspad)
@@ -170,6 +172,13 @@ def foto():
     if beeld is None:
         raise SystemExit("De camera stuurde geen bruikbare foto.")
     return beeld
+
+
+def camera_instellen(**waarden):
+    """Stel de camera in, bv. camera_instellen(brightness=1, aec=0, aec_value=300).
+    Namen: brightness, contrast, saturation, ae_level (-2..2), aec, awb (0/1), aec_value (0..1200)."""
+    controleer(robot=False, camera=True)
+    _vraag("/api/camera/control", {"settings": waarden})
 
 
 # ------------------------------------------------------------------ paneel
