@@ -1,4 +1,4 @@
-﻿"""Checks for the four-tab control panel and its Camera tab."""
+"""Checks for the four-tab control panel and its Camera tab."""
 import gzip
 import json
 import re
@@ -115,16 +115,16 @@ class KleurGrenzenTest(unittest.TestCase):
             server.kleur_live = kleuren.Live()   # the test must not leave its slider values behind
 
     @staticmethod
-    def load_script():
-        sys.path.insert(0, str(kleuren.PARAMETERS.parent))
+    def load_script(name='kleur_afstellen'):
+        sys.path[:0] = [str(kleuren.PARAMETERS.parent), str(kleuren.PARAMETERS.parent / 'kleur')]
         try:
             import importlib.util
-            spec = importlib.util.spec_from_file_location('kleur_afstellen', kleuren.PARAMETERS.parent / 'kleur' / 'kleur_afstellen.py')
+            spec = importlib.util.spec_from_file_location(name, kleuren.PARAMETERS.parent / 'kleur' / (name + '.py'))
             script = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(script)
             return script
         finally:
-            sys.path.remove(str(kleuren.PARAMETERS.parent))
+            del sys.path[:2]
 
     @staticmethod
     def limits():
@@ -142,41 +142,63 @@ class KleurGrenzenTest(unittest.TestCase):
         return image
 
     def test_script_boxes_the_colours_per_zone(self):
-        script = self.load_script()
+        script, finder = self.load_script(), self.load_script('zoek_blokje')
         self.assertEqual(script.NODIG, ['robot', 'camera'])
         inst = {**zoekzone.DEFAULT, 'soepeler': 20}
-        found = script.zoek_blokje(self.picture(), self.limits(), inst)
+        found = finder.vind_vlekken(self.picture(), self.limits(), inst)
         self.assertEqual(sorted(found), [('rood', 20, 150, 60, 40, 'dicht'), ('rood', 200, 100, 8, 6, 'ver')])
         # Only the viewing zone is searched.
-        self.assertEqual(script.zone_lijnen(200, inst), (80, 140))
-        wide = script.zoek_blokje(self.picture(), self.limits(), {**inst, 'zone': 1.0})
+        self.assertEqual(finder.zone_lijnen(200, inst), (80, 140))
+        wide = finder.vind_vlekken(self.picture(), self.limits(), {**inst, 'zone': 1.0})
         self.assertIn(('rood', 20, 20, 60, 40, 'ver'), wide)   # the block that was above the viewing zone
+
+    def test_zoek_blokje_picks_the_best_block_of_a_colour(self):
+        finder = self.load_script('zoek_blokje')
+        found = finder.vind_vlekken(self.picture(), self.limits(), {**zoekzone.DEFAULT, 'soepeler': 20})
+        # close block wins over the far speck, on the left, size = box area / picture area
+        self.assertEqual(finder.kies_blokje(found, 'rood', 200, 300), (True, 'dicht', 'links', 60 * 40 / (200 * 300)))
+        self.assertEqual(finder.kies_blokje(found, 'blauw', 200, 300), (False, None, None, 0.0))
+        far_only = [v for v in found if v[5] == 'ver']
+        self.assertEqual(finder.kies_blokje(far_only, 'rood', 200, 300)[:3], (True, 'ver', 'rechts'))
+        self.assertEqual(finder.kies_blokje([('rood', 140, 150, 20, 20, 'dicht')], 'rood', 200, 300)[2], 'midden')
+
+    def test_lines_are_drawn_with_labels(self):
+        import numpy
+        finder = self.load_script('zoek_blokje')
+        blank = numpy.zeros((200, 300, 3), numpy.uint8)
+        plain = finder.teken_lijnen(blank.copy(), 80, 140, labels=False)
+        labelled = finder.teken_lijnen(blank.copy(), 80, 140)
+        self.assertTrue((plain[80] != 0).any() and (plain[140] != 0).any())       # both lines
+        self.assertEqual(int((plain[60:79] != 0).sum()), 0)                          # no text without labels
+        self.assertGreater(int((labelled[60:79] != 0).sum()), 0)                     # kijkzone label above the yellow line
+        self.assertGreater(int((labelled[120:139] != 0).sum()), 0)                   # "ver | dicht" above the purple line
 
     def test_far_zone_is_looser(self):
         import numpy
-        script = self.load_script()
+        script, finder = self.load_script(), self.load_script('zoek_blokje')
         image = numpy.full((200, 300, 3), 128, numpy.uint8)
         image[100:130, 100:140] = (170, 170, 255)   # pale red: saturation 85, under the red minimum of 90
         for loosening, expected in ((0, []), (20, ['ver'])):
-            found = script.zoek_blokje(image, self.limits(), {**zoekzone.DEFAULT, 'soepeler': loosening})
+            found = finder.vind_vlekken(image, self.limits(), {**zoekzone.DEFAULT, 'soepeler': loosening})
             self.assertEqual([b[5] for b in found], expected, loosening)
 
     def test_noise_filter_can_keep_or_remove_small_blobs(self):
-        script = self.load_script()
+        script, finder = self.load_script(), self.load_script('zoek_blokje')
         for erosion, expected in ((0, 1), (3, 0)):
-            found = script.zoek_blokje(self.picture(), self.limits(), {**zoekzone.DEFAULT, 'ver_erode': erosion, 'erode': 0, 'dilateer': 0})
+            found = finder.vind_vlekken(self.picture(), self.limits(), {**zoekzone.DEFAULT, 'ver_erode': erosion, 'erode': 0, 'dilateer': 0})
             self.assertEqual(len([b for b in found if b[5] == 'ver']), expected, erosion)
 
     def test_masks_and_drawing(self):
-        script = self.load_script()
+        script, finder = self.load_script(), self.load_script('zoek_blokje')
         image = self.picture()
         masks = {}
-        found = script.zoek_blokje(image, self.limits(), {**zoekzone.DEFAULT, 'erode': 5, 'dilateer': 0}, masks)
+        found = finder.vind_vlekken(image, self.limits(), {**zoekzone.DEFAULT, 'erode': 5, 'dilateer': 0}, masks)
         self.assertEqual(set(masks), set(self.limits()))
         red = masks['rood']
         self.assertEqual((red.shape, int(red[103, 204]), int(red[170, 50]), int(red[40, 50])), ((200, 300), 255, 255, 0))
         self.assertEqual(script.maskerbeeld(masks, 80, 140, 200, 300).shape, (200, 300, 3))
-        drawn = script.teken(image.copy(), found + [('rood', 150, 100, 40, 20, 'ver')])
+        finder = self.load_script('zoek_blokje')
+        drawn = finder.teken(image.copy(), found + [('rood', 150, 100, 40, 20, 'ver')])
         self.assertTrue((drawn != image).any())
         painted = int((drawn[100, 150:190] != image[100, 150:190]).any(axis=1).sum())
         self.assertTrue(0 < painted < 40, painted)   # a dashed edge: painted pieces with gaps between them

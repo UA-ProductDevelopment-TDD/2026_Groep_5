@@ -29,7 +29,7 @@ BALANS_UIT = True           # auto-balance (gyroscoop) UIT tijdens elk script: m
 CAMERA_BRON = "http://172.20.10.12:81/stream"   # XIAO op de iPhone-hotspot. Android: "http://10.83.213.103:81/stream". 0 = webcam pc
 CAMERA_VAST_ZETTEN = False   # witbalans en belichting van de XIAO vastzetten (stabielere kleuren)
 CAMERA_RESOLUTIE = 6        # XIAO framesize (zoals in het tabblad Camera): 6 = QVGA 320x240, 8 = CIF 400x296, 10 = VGA 640x480, 11 = SVGA 800x600
-CAMERA_INSTELLINGEN = {"brightness": -2, "ae_level": 0, "aec": 1, "aec_value": 490, "contrast": 0, "saturation": 2, "awb": 1, "framesize": 6, "quality": 10}   # tabblad Camera > Opslaan
+CAMERA_INSTELLINGEN = {"brightness": 0, "ae_level": 0, "aec": 1, "aec_value": 490, "contrast": 1, "saturation": 1, "awb": 1, "framesize": 6, "quality": 10}   # tabblad Camera > Opslaan
                             # Namen zoals de firmware: brightness, contrast, saturation (-2..2), ae_level (-2..2),
                             # aec (0/1 auto-belichting), aec_value (0..1200), awb (0/1 auto-witbalans)
 TOON_BEELD = True           # venster met het camerabeeld + wat de robot ziet
@@ -83,12 +83,17 @@ KLEUR_VOLGORDE = ["blauw", "rood", "groen", "geel"]   # (A) vaste volgorde; plek
 # Per kleur een lijst van stukken ((h,s,v min), (h,s,v max)); rood heeft er twee (tint loopt om bij 179 -> 0).
 KLEURGRENZEN = {
     "rood": [((0, 90, 45), (12, 255, 255)), ((165, 90, 45), (179, 255, 255))],
-    "blauw": [((100, 40, 35), (128, 255, 160))],
-    "geel": [((20, 120, 100), (35, 255, 255))],
+    "blauw": [((96, 40, 35), (137, 255, 160))],
+    "geel": [((14, 120, 100), (40, 255, 255))],
     "groen": [((40, 80, 50), (85, 255, 255))],
 }   # tabblad Camera > Kleurgrenzen > Opslaan
 KLEUR_AFSTEL_PAUZE = 0.2    # (V) s tussen 2 foto's in kleur_afstellen.py
-KLEUR_RUIS_KERNEL = 3       # (V) pixels: kleine vlekjes in het masker wegpoetsen (oneven getal)
+TEST_FOTOS = 10             # (V) foto's per ronde in de testmodus van kleur/zoek_blokje.py
+TEST_MIN_JUIST = 9          # (V) zoveel foto's moeten juist zijn (9 op 10)
+TEST_MAX_VALS_VER = 1       # (V) lege mat: op zoveel foto's mag een "ver?"-hint staan (dicht-vondsten nooit)
+LIJN_LABEL_SCHAAL = 0.4     # (V) tekstgrootte van de labels bij de kijkzone- en scheidingslijn op het beeld
+TEST_FOTO_PAUZE = 0.2       # (V) s tussen 2 foto's in de testmodus
+KLEUR_RUIS_KERNEL = 3      # (V) pixels: kleine vlekjes in het masker wegpoetsen (oneven getal)
 KADER_DIKTE = 2             # (V) pixels: dikte van het kader om een gevonden blokje
 KADER_KLEUREN = {"rood": (0, 0, 255), "blauw": (255, 0, 0), "geel": (0, 255, 255), "groen": (0, 200, 0)}   # BGR, enkel voor het kader
 MIN_DEEL = 0.002            # vlekjes kleiner dan 0,2% van het beeld negeren (ruis)
@@ -126,11 +131,11 @@ CAMERA_BEELDHOEK = 60       # (M) graden van links naar rechts in beeld
 # Vaste zoekhouding (robot.zoekhouding()): rechtstaan, arm op ZOEK_ARMHOEK, camera kijkt schuin naar de mat vóór hem.
 # Afstellen: tabblad Camera > Zoekhouding (schuifjes) > Opslaan.
 ZOEK_ARMHOEK = 3   # tabblad Camera > Zoekhouding en zones > Opslaan
-KIJKZONE = 0.89   # tabblad Camera > Zoekhouding en zones > Opslaan
+KIJKZONE = 1.0   # tabblad Camera > Zoekhouding en zones > Opslaan
 KIJKZONE_LIJN_KLEUR = (0, 212, 255)   # BGR, geel: de lijn van de kijkzone op het beeld
 # Twee zones binnen de kijkzone: VER (bovenaan, onzeker = hint) en DICHT (onderaan, zeker).
 # Afstellen: tabblad Camera > Zoekhouding en zones (schuifjes) > Opslaan.
-ZONE_SCHEIDING = 0.5   # tabblad Camera > Zoekhouding en zones > Opslaan
+ZONE_SCHEIDING = 0.25   # tabblad Camera > Zoekhouding en zones > Opslaan
 SCHEIDING_LIJN_KLEUR = (255, 0, 255)  # BGR, paars: de scheidingslijn op het beeld
 MIN_OPPERVLAK_VER = 0.0004   # tabblad Camera > Zoekhouding en zones > Opslaan
 MIN_OPPERVLAK_DICHT = 0.002   # tabblad Camera > Zoekhouding en zones > Opslaan

@@ -41,96 +41,7 @@ import numpy
 
 import parameters as P
 import robot
-
-
-def ruw_masker(hsv, stukken):
-    """Wit waar de kleur in een van de stukken (min, max) past."""
-    masker = numpy.zeros(hsv.shape[:2], numpy.uint8)
-    for laag, hoog in stukken:
-        masker |= cv2.inRange(hsv, numpy.array(laag, numpy.uint8), numpy.array(hoog, numpy.uint8))
-    return masker
-
-
-def ruisfilter(masker, erode, dilateer):
-    """Kleine vlekjes wegpoetsen: 'erode' keer eroderen, dan 'dilateer' keer dilateren (0 = die stap overslaan)."""
-    kern = numpy.ones((P.KLEUR_RUIS_KERNEL, P.KLEUR_RUIS_KERNEL), numpy.uint8)
-    if erode:
-        masker = cv2.erode(masker, kern, iterations=erode)
-    if dilateer:
-        masker = cv2.dilate(masker, kern, iterations=dilateer)
-    return masker
-
-
-def soepeler(stukken, min_lager):
-    """Dezelfde stukken met S min en V min 'min_lager' lager (verre blokjes zijn bleker of donkerder)."""
-    return [((laag[0], max(0, laag[1] - min_lager), max(0, laag[2] - min_lager)), hoog) for laag, hoog in stukken]
-
-
-def zone_lijnen(hoogte, inst):
-    """(y van de kijkzone, y van de scheiding ver/dicht) in pixels. inst = robot.zoekinstellingen()."""
-    boven = int(round(hoogte * (1 - inst["zone"])))
-    return boven, boven + int(round((hoogte - boven) * inst["scheiding"]))
-
-
-def zoek_blokje(beeld, grenzen, inst, maskers=None):
-    """[(kleur, x, y, breedte, hoogte, zone)] van elke vlek groot genoeg voor zijn zone, binnen de kijkzone.
-    zone is "ver" (onzeker, een hint) of "dicht" (zeker). Coordinaten gelden voor het hele beeld.
-    Geef een lege dict als 'maskers' mee: die wordt gevuld met {kleur: masker van het hele beeld} (zonder ruisfilter)."""
-    hoogte, breedte = beeld.shape[:2]
-    boven, scheiding = zone_lijnen(hoogte, inst)
-    hsv = cv2.cvtColor(beeld[boven:], cv2.COLOR_BGR2HSV)
-    gevonden = []
-    for kleur, stukken in grenzen.items():
-        ruw = {}
-        for zone, zone_stukken, erode, dilateer, minimum in (
-                ("ver", soepeler(stukken, inst["soepeler"]), inst["ver_erode"], inst["ver_erode"], inst["min_ver"]),
-                ("dicht", stukken, inst["erode"], inst["dilateer"], inst["min_dicht"])):
-            ruw[zone] = ruw_masker(hsv, zone_stukken)
-            omtrekken, _ = cv2.findContours(ruisfilter(ruw[zone], erode, dilateer), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            for omtrek in omtrekken:
-                if cv2.contourArea(omtrek) < minimum * hoogte * breedte:
-                    continue
-                x, y, b, h = cv2.boundingRect(omtrek)
-                y += boven
-                if (y + h / 2 < scheiding) == (zone == "ver"):
-                    gevonden.append((kleur, x, y, b, h, zone))
-        if maskers is not None:
-            samen = numpy.zeros((hoogte, breedte), numpy.uint8)
-            samen[boven:] = ruw["dicht"]
-            samen[boven:scheiding] = ruw["ver"][:scheiding - boven]
-            maskers[kleur] = samen
-    return gevonden
-
-
-def _stippellijn(beeld, begin, einde, bgr):
-    """Een stippellijn (alleen horizontaal of verticaal) van begin naar einde."""
-    lengte = max(abs(einde[0] - begin[0]), abs(einde[1] - begin[1]))
-    for start in range(0, lengte, P.STIPPEL_STUK + P.STIPPEL_GAT):
-        stop = min(start + P.STIPPEL_STUK, lengte)
-        punten = [(int(begin[0] + (einde[0] - begin[0]) * t / max(lengte, 1)), int(begin[1] + (einde[1] - begin[1]) * t / max(lengte, 1)))
-                  for t in (start, stop)]
-        cv2.line(beeld, punten[0], punten[1], bgr, P.KADER_DIKTE)
-
-
-def teken(beeld, blokjes):
-    """Een kader en de kleurnaam bij elk blokje: vol kader = dicht (zeker), stippelkader met "?" = ver (onzeker)."""
-    for kleur, x, y, b, h, zone in blokjes:
-        bgr = P.KADER_KLEUREN.get(kleur, (255, 255, 255))
-        if zone == "dicht":
-            cv2.rectangle(beeld, (x, y), (x + b, y + h), bgr, P.KADER_DIKTE)
-        else:
-            for begin, einde in (((x, y), (x + b, y)), ((x + b, y), (x + b, y + h)), ((x + b, y + h), (x, y + h)), ((x, y + h), (x, y))):
-                _stippellijn(beeld, begin, einde, bgr)
-        cv2.putText(beeld, kleur + ("?" if zone == "ver" else ""), (x, max(12, y - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.45, bgr, 1, cv2.LINE_AA)
-    return beeld
-
-
-def teken_lijnen(beeld, boven, scheiding):
-    """De kijkzone (geel) en de scheiding ver/dicht (paars) over het beeld."""
-    breedte = beeld.shape[1]
-    cv2.line(beeld, (0, boven), (breedte, boven), P.KIJKZONE_LIJN_KLEUR, P.KADER_DIKTE)
-    cv2.line(beeld, (0, scheiding), (breedte, scheiding), P.SCHEIDING_LIJN_KLEUR, P.KADER_DIKTE)
-    return beeld
+import zoek_blokje   # de zoeklogica (vind_vlekken, zone_lijnen, teken, teken_lijnen) staat op 1 plek: kleur/zoek_blokje.py
 
 
 def maskerbeeld(maskers, boven, scheiding, hoogte, breedte):
@@ -140,7 +51,7 @@ def maskerbeeld(maskers, boven, scheiding, hoogte, breedte):
     cel_h, cel_b = hoogte // rijen, breedte // kolommen
     canvas = numpy.zeros((hoogte, breedte, 3), numpy.uint8)
     for nummer, (kleur, masker) in enumerate(maskers.items()):
-        cel = teken_lijnen(cv2.cvtColor(masker, cv2.COLOR_GRAY2BGR), boven, scheiding)
+        cel = zoek_blokje.teken_lijnen(cv2.cvtColor(masker, cv2.COLOR_GRAY2BGR), boven, scheiding, labels=False)
         cel = cv2.resize(cel, (cel_b, cel_h), interpolation=cv2.INTER_NEAREST)
         cv2.putText(cel, kleur, (4, 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, P.KADER_KLEUREN.get(kleur, (255, 255, 255)), 1, cv2.LINE_AA)
         rij, kolom = divmod(nummer, kolommen)
@@ -161,9 +72,9 @@ def main():
         beeld = robot.foto(bewaar=False)
         hoogte, breedte = beeld.shape[:2]
         maskers = {} if inst["masker"] else None
-        blokjes = zoek_blokje(beeld, grenzen, inst, maskers)
-        boven, scheiding = zone_lijnen(hoogte, inst)
-        toon = teken_lijnen(teken(beeld.copy(), blokjes), boven, scheiding)
+        blokjes = zoek_blokje.vind_vlekken(beeld, grenzen, inst, maskers)
+        boven, scheiding = zoek_blokje.zone_lijnen(hoogte, inst)
+        toon = zoek_blokje.teken_lijnen(zoek_blokje.teken(beeld.copy(), blokjes), boven, scheiding)
         if snelheid is not None:
             cv2.putText(toon, f"{snelheid:.1f}/s", (4, 14), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1, cv2.LINE_AA)
         if maskers is not None:

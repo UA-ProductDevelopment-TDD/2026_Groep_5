@@ -94,6 +94,10 @@ export async function startZoekzone() {
   image.addEventListener('load', drawLines);
   addEventListener('resize', drawLines);
   new MutationObserver(drawLines).observe(image, {attributes: true, attributeFilter: ['hidden', 'src']});
+  // The picture has no size while the Camera tab is closed: draw again as soon as it gets one (tab opened, stream size changed).
+  new ResizeObserver(drawLines).observe(image);
+  document.getElementById('tab-camera').addEventListener('click', () => requestAnimationFrame(drawLines));
+  addEventListener('hashchange', () => requestAnimationFrame(drawLines));
   try {
     values = await json('/api/zoek');
     status('Begonnen met de waarden uit parameters.py.');

@@ -243,11 +243,14 @@ def kijkzone():
     return float(zoekinstellingen()["zone"])
 
 
-def vraag(tekst):
-    """Stel een vraag in OUTPUT en wacht op het antwoord dat je typt in het invoerveld eronder. Geeft de tekst terug."""
+def vraag(tekst, tussendoor=None):
+    """Stel een vraag in OUTPUT en wacht op het antwoord dat je typt in het invoerveld eronder. Geeft de tekst terug.
+    tussendoor: functie die tijdens het wachten telkens wordt aangeroepen (bv. om een live beeld te verversen)."""
     nummer = _vraag("/api/main/ask", {"text": tekst})["id"]
     while True:
         antwoord = _vraag(f"/api/main/answer?id={nummer}")
         if antwoord["answered"]:
             return antwoord["answer"]
+        if tussendoor is not None:
+            tussendoor()
         time.sleep(P.VRAAG_POLL)
