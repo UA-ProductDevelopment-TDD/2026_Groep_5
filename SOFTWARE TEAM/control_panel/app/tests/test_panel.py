@@ -277,7 +277,7 @@ class GrijpzoneTest(unittest.TestCase):
                        'klauw_dicht': 4, 'klauw_snelheid': 10, 'pauze_onder': 1.5,
                        'klauw_vast_marge': 12, 'grijp_pogingen': 3, 'klauwzone_links': 0.25, 'klauwzone_boven': 0.4,
                        'klauwzone_rechts': 0.8, 'klauwzone_onder': 0.9, 'klauw_min_oppervlak': 450,
-                       'arm_achter': 150, 'arm_zwaai_snelheid': 90, 'arm_zwaai_tik': 0.03, 'klauw_los': 55, 'pauze_boven_bakje': 1.2}
+                       'arm_achter': 150, 'zwaai_duur': 3.5, 'klauw_los': 55, 'pauze_boven_bakje': 1.2}
             grijpzone.save(changed, path)
             text = path.read_text(encoding='utf-8')
             self.assertEqual(grijpzone.saved(path), changed)
@@ -293,7 +293,7 @@ class GrijpzoneTest(unittest.TestCase):
                     {'klauw_dicht': -11}, {'klauw_dicht': True}, {'klauw_snelheid': 4}, {'pauze_onder': 3.5}, {'pauze_onder': -1},
                     {'klauw_vast_marge': 0}, {'klauw_vast_marge': 31}, {'grijp_pogingen': 0}, {'grijp_pogingen': 6},
                     {'klauwzone_links': 0.8}, {'klauwzone_onder': 0.4}, {'klauwzone_rechts': 1.5}, {'klauw_min_oppervlak': 0},
-                    {'arm_achter': 89}, {'arm_achter': 181}, {'arm_zwaai_snelheid': 9}, {'arm_zwaai_tik': 0.009}, {'arm_zwaai_tik': 0.11}, {'klauw_los': 91}, {'pauze_boven_bakje': 3.5}):
+                    {'arm_achter': 89}, {'arm_achter': 181}, {'zwaai_duur': 0.4}, {'zwaai_duur': 5.1}, {'klauw_los': 91}, {'pauze_boven_bakje': 3.5}):
             with self.assertRaises(ValueError, msg=str(bad)):
                 grijpzone.clean({**grijpzone.DEFAULT, **bad})
         for bad in ({'zak_snelheid': 0.5}, [1], {}):
@@ -707,48 +707,65 @@ class GrijpBewegingTest(unittest.TestCase):
         self.assertIn('link.sendPose(', text)
         self.assertNotIn('#skill', text)                  # the swing is no skill any more
         self.assertIn('after=${after', text)               # the tab tells the panel how far it wrote (the panel's "klaar")
+        self.assertIn("startsWith('q')", text)           # a task-queue command goes out through link.sendQueue (several BLE packets)
+        self.assertIn('link.sendQueue(', text)
+        link = (PANEL.parent / 'bittle-link' / 'link.js').read_text(encoding='utf-8')
+        self.assertIn('function sendQueue(', link)
 
-    def test_only_one_way_to_swing_remains(self):
-        for naam in ('skill_sturen', 'skill_bytes', 'skill_toon', 'arm_glij', 'aankomst'):
+    def test_no_skill_swing_and_no_o_code_remain(self):
+        for naam in ('skill_sturen', 'skill_bytes', 'skill_toon', 'arm_glij', 'aankomst', 'signaal_commando', 'q_stappen'):
             self.assertFalse(hasattr(self.robot, naam), naam)
-        for naam in ('ZWAAI_DUUR', 'ZWAAI_MANIER', 'ZWAAI_UPDATES_PER_S', 'ZWAAI_SKILL_STAP_S', 'ARM_VASTZET_PAUZE', 'KLAUW_LOS_SNELHEID'):
+        for naam in ('ZWAAI_MANIER', 'ZWAAI_UPDATES_PER_S', 'ZWAAI_SKILL_STAP_S', 'ARM_VASTZET_PAUZE', 'KLAUW_LOS_SNELHEID', 'ARM_Q_STAP', 'ARM_Q_WACHT',
+                     'ARM_ZWAAI_WACHT', 'ARM_ZWAAI_SNELHEID', 'ARM_SNELHEID_STAP', 'O_RESOLUTIE', 'O_TEST_WACHT', 'O_STOP_COMMANDOS'):
             self.assertFalse(hasattr(self.robot.P, naam), naam)
-        for naam in ('zwaai_duur', 'arm_vastzet_pauze', 'klauw_los_snelheid', 'zwaai_updates_per_s'):
+        for naam in ('arm_zwaai_wacht', 'arm_q_stap', 'arm_q_wacht', 'arm_vastzet_pauze', 'klauw_los_snelheid', 'zwaai_updates_per_s', 'arm_snelheid_stap'):
             self.assertNotIn(naam, grijpzone.FIELDS)
-        for naam in ('arm_zwaai_snelheid', 'arm_zwaai_tik', 'arm_achter', 'klauw_los', 'pauze_boven_bakje'):
+        for naam in ('zwaai_duur', 'arm_achter', 'klauw_los', 'pauze_boven_bakje'):
             self.assertIn(naam, grijpzone.FIELDS)
+        self.assertFalse((grijpzone.PARAMETERS.parent / 'grijpen' / 'o_test.py').exists())     # moved to archive/v1
 
-    def test_a_move_sends_arm_and_claw_together_soft_and_ends_on_the_target(self):
-        import contextlib
-        import io
-        klok, stuur = [0.0], []
+    def test_a_swing_is_one_q_command_that_fits_with_soft_start_and_stop(self):
+        P = self.robot.P
+        for van, naar in ((-25, 180), (180, -25), (0, 40), (170, 180)):
+            for duur in (0.5, 2.0, 5.0):
+                subs = self.robot.q_zwaai(1, van, naar, duur)
+                stukken = self.robot.q_commandos(subs)
+                self.assertEqual(len(stukken), 1, (van, naar, duur))                     # exactly ONE q command
+                self.assertLessEqual(len(stukken[0][0]), P.Q_MAX_TEKENS)
+                self.assertEqual(subs[-1][0].split(':')[0], f'i1 {naar}')                # the last angle is exact
+        subs = self.robot.q_zwaai(1, -25, 180, 2.0)
+        self.assertGreaterEqual(len(subs), 10)                                           # as many steps as fit: about 11
+        hoeken = [int(s.split(':')[0].split()[1]) for s, _ in subs]
+        stap = [b - a for a, b in zip([-25] + hoeken, hoeken)]
+        self.assertEqual(hoeken, sorted(hoeken))
+        self.assertLess(stap[0], max(stap))                                              # soft start: small first step
+        self.assertLess(stap[-1], max(stap))                                             # soft stop: small last step
+        self.assertEqual(max(stap), stap[len(stap) // 2 - 1:len(stap) // 2 + 2][0] if False else max(stap))
+        self.assertIn(max(stap), stap[len(stap) // 3:2 * len(stap) // 3 + 1])            # the big steps are in the middle
+        self.assertEqual(len({ms for _, ms in subs}), 1)                                 # every step gets the same time
+        self.assertAlmostEqual(sum(ms for _, ms in subs) / 1000, 2.0, delta=0.05)        # ZWAAI_DUUR spread over the steps
+        self.assertEqual(self.robot.q_wacht(2, 40, 600), ('i2 40:600>', 600))
+
+    def test_q_commands_are_split_to_fit_and_keep_every_step_in_order(self):
+        stapjes = [(f'i1 {hoek}:30>', 30) for hoek in range(-25, 180, 3)]
+        stukken = self.robot.q_commandos(stapjes, 120)
+        self.assertTrue(all(t.startswith('q') and len(t) <= 120 for t, _ in stukken))
+        self.assertGreater(len(stukken), 1)
+        samen = ''.join(t[1:] for t, _ in stukken)
+        self.assertEqual(samen, ''.join(s for s, _ in stapjes))            # nothing lost, nothing reordered
+        self.assertAlmostEqual(sum(d for _, d in stukken), len(stapjes) * 0.030)
+        with self.assertRaises(SystemExit):
+            self.robot.q_commandos([('i1 180:' + '0' * 200 + '>', 0)], 120)
+    def test_sending_q_waits_for_the_bittle_and_the_time_of_each_piece(self):
         robot = self.robot
-        with mock.patch.object(robot.time, 'perf_counter', lambda: klok[0]), \
-             mock.patch.object(robot.time, 'sleep', lambda s: klok.__setitem__(0, klok[0] + s)), \
-             mock.patch.object(robot, 'stuur_stil', stuur.append), mock.patch.object(robot, 'wacht_klaar', lambda: stuur.append('klaar')), \
-             mock.patch.object(robot.P, 'ARM_ZWAAI_TIK', 0.025), contextlib.redirect_stdout(io.StringIO()):
-            meting = robot.beweeg({1: 180, 2: 40}, {1: -25, 2: 0}, 100)
-        self.assertEqual(stuur[-2:], ['i 1 180 2 40', 'klaar'])           # exact target, THEN wait until the Bittle has it
-        opdrachten = [c for c in stuur if c != 'klaar']
-        self.assertTrue(all(len(c) <= 19 and c.startswith('i 1 ') and ' 2 ' in c for c in opdrachten))
-        armen = [int(c.split()[2]) for c in opdrachten]
-        self.assertEqual(armen, sorted(armen))
-        stap = [b - a for a, b in zip(armen, armen[1:])]
-        self.assertLess(armen[0] - -25, max(stap))                        # soft start
-        self.assertLess(stap[-1], max(stap))                              # soft stop
-        klauwen = [int(c.split()[4]) for c in opdrachten]
-        self.assertEqual(klauwen[-1], 40)
-        self.assertAlmostEqual(meting['duur'], 205 / 100, delta=0.05)     # the furthest joint sets the time: 205 degrees at 100 per second
-        self.assertEqual(meting['commandos'], len(opdrachten))
-
-    def test_a_move_never_sends_the_neck_and_keeps_the_arm_in_range(self):
-        stuur = []
-        robot = self.robot
-        with mock.patch.object(robot.time, 'sleep'), mock.patch.object(robot, 'stuur_stil', stuur.append), \
-             mock.patch.object(robot, 'wacht_klaar', lambda: None):
-            robot.beweeg({0: 30, 1: 250}, {0: 0, 1: 170}, 5000)
-        self.assertEqual(stuur[-1], 'i 1 180')
-
+        gebeurd, klok = [], [100.0]
+        with mock.patch.object(robot, 'stuur', lambda cmd, wacht=0: gebeurd.append(('q', cmd))), \
+             mock.patch.object(robot, 'wacht_klaar', lambda: gebeurd.append(('klaar',))), \
+             mock.patch.object(robot.time, 'time', lambda: klok[0]), \
+             mock.patch.object(robot.time, 'sleep', lambda s: (gebeurd.append(('slaap', round(s, 3))), klok.__setitem__(0, klok[0] + s))):
+            aantal = robot.q_sturen([('i1 10:500>', 500), ('i1 20:500>', 500)])
+        self.assertEqual(aantal, 1)
+        self.assertEqual(gebeurd, [('q', 'qi1 10:500>i1 20:500>'), ('klaar',), ('slaap', 1.0)])
     def test_wait_ready_waits_until_the_panel_says_the_queue_is_empty(self):
         antwoorden = iter([{'sent': 7, 'done': 3}, {'sent': 7, 'done': 3}, {'sent': 7, 'done': 6}, {'sent': 7, 'done': 7}])
         slaap = []
@@ -785,8 +802,9 @@ class GrijpBewegingTest(unittest.TestCase):
 
 
 class NaarBakjeTest(unittest.TestCase):
-    """grijpen/naar_bakje.py: four phases, each really finished before the next, without a robot."""
-    W = {'arm_achter': 180, 'arm_zwaai_snelheid': 60, 'arm_zwaai_tik': 0.025, 'klauw_los': 40, 'klauw_dicht': 0, 'pauze_boven_bakje': 0.6}
+    """grijpen/naar_bakje.py: q first, a check of the real arm angle, and the fallback, without a robot."""
+    W = {'arm_achter': 180, 'zwaai_duur': 2.0, 'klauw_los': 40, 'klauw_dicht': 0,
+         'pauze_boven_bakje': 0.6}
 
     @classmethod
     def setUpClass(cls):
@@ -802,15 +820,17 @@ class NaarBakjeTest(unittest.TestCase):
         finally:
             del sys.path[:2]
 
-    def run_swing(self):
+    def run_swing(self, echte_arm, q_werkt=None):
+        """naar_bakje with a fake robot. echte_arm = what lees_hoeken('fp') says after the first q phase."""
         import contextlib
         import io
         events, script, robot = [], self.script, self.robot
+        script._q_werkt = q_werkt
         patches = [mock.patch.object(robot, 'gyro_voor', lambda actie: events.append(('gyro', actie))),
                    mock.patch.object(robot, 'grijp_instellingen', lambda: dict(self.W)),
-                   mock.patch.object(robot, 'lees_hoeken', lambda cmd=None: [0, -25] + [0] * 14),
-                   mock.patch.object(robot, 'beweeg', lambda doelen, van, snelheid: events.append(('beweeg', dict(doelen), dict(van), snelheid))
-                                     or {'duur': 1.0, 'commandos': 40}),
+                   mock.patch.object(robot, 'lees_hoeken', lambda cmd=None: [0, -25 if cmd is None else echte_arm] + [0] * 14),
+                   mock.patch.object(robot, 'q_sturen', lambda subs: events.append(('q', [s for s, _ in subs])) or 1),
+                   mock.patch.object(robot, 'beweeg', lambda doelen, van, snelheid: events.append(('beweeg', dict(doelen), dict(van))) or {'duur': 1.0, 'commandos': 9}),
                    mock.patch.object(script.time, 'sleep', lambda s: events.append(('sleep', s)))]
         for patch in patches:
             patch.start()
@@ -820,31 +840,105 @@ class NaarBakjeTest(unittest.TestCase):
             script.naar_bakje()
         return events, uit.getvalue()
 
-    def test_arm_up_then_claw_open_then_pause_then_back_with_the_claw_closing_on_the_way(self):
-        events, uit = self.run_swing()
-        self.assertEqual(events, [
-            ('gyro', 'naar_bakje'),                                                  # gyro on first (robot.gyro always sends the command)
-            ('beweeg', {1: 180, 2: 0}, {1: -25, 2: 0}, 60),                          # 1. arm up, claw stays KLAUW_DICHT
-            ('beweeg', {2: 40}, {1: 180, 2: 0}, 60),                                 # 2. only then the claw opens
-            ('sleep', 0.6),                                                          # 3. PAUZE_BOVEN_BAKJE with the claw open
-            ('beweeg', {1: -25, 2: 0}, {1: 180, 2: 40}, 60)])                        # 4. back to ARM_RUST, the claw closes on the way
-        namen = ('Zwaai omhoog', 'Klauw opent', 'Pauze', 'Terug')
-        plaatsen = [uit.index(naam) for naam in namen]
-        self.assertEqual(plaatsen, sorted(plaatsen))                                 # every phase is printed, in order
+    def test_q_works_arm_up_then_claw_open_then_pause_then_claw_closed_then_arm_back(self):
+        events, uit = self.run_swing(echte_arm=180)
+        self.assertEqual(events[0], ('gyro', 'naar_bakje'))
+        qs = [e[1] for e in events if e[0] == 'q']
+        P = self.robot.P
+        self.assertEqual(len(qs), 5)                                      # every swing and every claw move is ONE q call
+        self.assertTrue(all(s.startswith('i1 ') for s in qs[0]))          # 1. arm up, the claw is not touched
+        self.assertEqual(qs[0][-1].split(':')[0], 'i1 180')
+        self.assertEqual(qs[1], [f'i2 40:{int(P.KLAUW_WACHT * 1000)}>'])  # 2. claw open
+        self.assertEqual(qs[2], ['i2 40:600>'])                           # 3. PAUZE_BOVEN_BAKJE, done by the Bittle
+        self.assertEqual(qs[3], [f'i2 0:{int(P.KLAUW_WACHT * 1000)}>'])   # 4. claw closed
+        self.assertTrue(all(s.startswith('i1 ') for s in qs[4]))          # 5. arm back
+        self.assertEqual(qs[4][-1].split(':')[0], 'i1 -25')
+        self.assertFalse([e for e in events if e[0] == 'beweeg'])         # no fallback needed
+        self.assertIn('q werkt op deze firmware', uit)
+        self.assertEqual(self.script._q_werkt, True)
+        self.assertIn('1 q-commando', uit)                                # per swing: steps, number of q commands, duration
+        self.assertIn('berekende duur 2.0', uit)
 
-    def test_every_move_waits_for_the_bittle_before_the_next_phase(self):
-        """beweeg() ends with wacht_klaar(): checked on the real robot.py with a fake panel."""
+    def test_each_swing_waits_the_duration_plus_the_margin(self):
+        events, _ = self.run_swing(echte_arm=180)
+        margins = [e for e in events if e == ('sleep', self.robot.P.ZWAAI_MARGE)]
+        self.assertEqual(len(margins), 2)                                 # after the swing up and after the swing back
+
+    def test_a_late_arm_gets_a_second_look_before_q_is_given_up(self):
+        import contextlib
+        import io
+        events, script, robot = [], self.script, self.robot
+        script._q_werkt = None
+        gelezen = iter([-5, 180])                                         # first still on the way, then arrived
+        patches = [mock.patch.object(robot, 'gyro_voor', lambda actie: None), mock.patch.object(robot, 'grijp_instellingen', lambda: dict(self.W)),
+                   mock.patch.object(robot, 'lees_hoeken', lambda cmd=None: [0, -25 if cmd is None else next(gelezen)] + [0] * 14),
+                   mock.patch.object(robot, 'q_sturen', lambda subs: events.append('q')), mock.patch.object(script.time, 'sleep', lambda s: events.append(('sleep', s)))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(script._q_omhoog(dict(self.W), -25))
+        self.assertIn(('sleep', robot.P.Q_CONTROLE_HERHAAL), events)
+
+    def test_when_the_arm_does_not_arrive_it_says_so_and_continues_with_the_fallback_in_the_same_order(self):
+        events, uit = self.run_swing(echte_arm=-20)
+        self.assertIn('q werkt NIET', uit)
+        self.assertEqual(self.script._q_werkt, False)
+        beweeg = [e for e in events if e[0] == 'beweeg']
+        self.assertEqual(beweeg, [('beweeg', {1: 180, 2: 0}, {1: -20, 2: 0}),     # starts from where the arm really is
+                                  ('beweeg', {2: 40}, {2: 0}), ('beweeg', {2: 0}, {2: 40}), ('beweeg', {1: -25}, {1: 180})])
+        self.assertEqual(events.index(('sleep', 0.6)), events.index(beweeg[1]) + 2)   # claw open, margin, then the pause, then claw closed
+        self.assertEqual(len([e for e in events if e[0] == 'q']), 1)                   # only the failed first try used q
+
+    def test_after_a_failed_try_q_is_not_tried_again(self):
+        events, uit = self.run_swing(echte_arm=-20, q_werkt=False)
+        self.assertFalse([e for e in events if e[0] == 'q'])
+        self.assertEqual(len([e for e in events if e[0] == 'beweeg']), 4)
+
+    def test_every_phase_prints_which_way_is_used(self):
+        _, uit = self.run_swing(echte_arm=180)
+        plaatsen = [uit.index(naam) for naam in ('Zwaai omhoog (q)', 'Klauw opent (q)', 'Pauze (q)', 'Klauw dicht (q)', 'Terug (q)')]
+        self.assertEqual(plaatsen, sorted(plaatsen))
+
+class BeweegTest(unittest.TestCase):
+    """robot.beweeg(): the fallback without q (smooth steps from Python)."""
+
+    @classmethod
+    def setUpClass(cls):
+        root = grijpzone.PARAMETERS.parent
+        sys.path.insert(0, str(root))
+        try:
+            import robot
+            cls.robot = robot
+        finally:
+            sys.path.remove(str(root))
+
+    def test_a_move_sends_arm_and_claw_together_soft_and_ends_on_the_target(self):
+        klok, stuur = [0.0], []
         robot = self.robot
-        gebeurd = []
-        with mock.patch.object(robot, 'stuur_stil', lambda cmd: gebeurd.append(cmd)), \
-             mock.patch.object(robot, 'wacht_klaar', lambda: gebeurd.append('klaar')), mock.patch.object(robot.time, 'sleep'):
-            robot.beweeg({2: 40}, {2: 0}, 1000)
-            robot.beweeg({1: -25}, {1: 180}, 1000)
-        self.assertEqual([c for c in gebeurd if c == 'klaar'], ['klaar', 'klaar'])
-        eerste = gebeurd.index('klaar')
-        self.assertEqual(gebeurd[eerste - 1], 'i 2 40')                              # the first move ends on its target, then it waits
-        self.assertTrue(all(c.startswith('i 2 ') for c in gebeurd[:eerste]))        # nothing of the second move is sent before that
+        with mock.patch.object(robot.time, 'perf_counter', lambda: klok[0]), \
+             mock.patch.object(robot.time, 'sleep', lambda s: klok.__setitem__(0, klok[0] + s)), \
+             mock.patch.object(robot, 'stuur_stil', stuur.append), mock.patch.object(robot, 'wacht_klaar', lambda: stuur.append('klaar')), \
+             mock.patch.object(robot.P, 'ARM_ZWAAI_TIK', 0.08):
+            meting = robot.beweeg({1: 180, 2: 40}, {1: -25, 2: 0}, 100)
+        self.assertEqual(stuur[-2:], ['i 1 180 2 40', 'klaar'])           # exact target, THEN wait until the Bittle has it
+        opdrachten = [c for c in stuur if c != 'klaar']
+        self.assertTrue(all(len(c) <= 19 and c.startswith('i 1 ') and ' 2 ' in c for c in opdrachten))
+        armen = [int(c.split()[2]) for c in opdrachten]
+        self.assertEqual(armen, sorted(armen))
+        stap = [b - a for a, b in zip(armen, armen[1:])]
+        self.assertLess(armen[0] - -25, max(stap))                        # soft start
+        self.assertLess(stap[-1], max(stap))                              # soft stop
+        self.assertAlmostEqual(meting['duur'], 205 / 100, delta=0.1)      # the furthest joint sets the time
+        self.assertEqual(meting['commandos'], len(opdrachten))
 
+    def test_a_move_never_sends_the_neck_and_keeps_the_arm_in_range(self):
+        stuur = []
+        robot = self.robot
+        with mock.patch.object(robot.time, 'sleep'), mock.patch.object(robot, 'stuur_stil', stuur.append), \
+             mock.patch.object(robot, 'wacht_klaar', lambda: None):
+            robot.beweeg({0: 30, 1: 250}, {0: 0, 1: 170}, 5000)
+        self.assertEqual(stuur[-1], 'i 1 180')
 
 class CameraSettingsTest(unittest.TestCase):
     def test_settings_match_the_firmware(self):

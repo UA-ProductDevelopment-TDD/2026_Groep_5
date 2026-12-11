@@ -248,13 +248,19 @@ GRIJP_WANDEL_TIJD = 0.6     # (M) s wandelen: verder = groter, minder = kleiner
 # (bestand: GRIJP_POSE_BESTAND, onderaan)
 ARM_RUST = -25              # (M)zoekstand = camerahoek
 ARM_ACHTER = 180   # tabblad Camera > Grijpbeweging > Opslaan
-# grijpen/naar_bakje.py: de arm zwaait vloeiend naar ARM_ACHTER (klauw dicht), dan gaat de klauw vloeiend open op KLAUW_LOS, PAUZE_BOVEN_BAKJE s wachten, terug naar ARM_RUST (klauw sluit onderweg).
-ARM_ZWAAI_SNELHEID = 78   # tabblad Camera > Grijpbeweging > Opslaan
-ARM_ZWAAI_TIK = 0.05   # tabblad Camera > Grijpbeweging > Opslaan
+# grijpen/naar_bakje.py: elke zwaai (arm omhoog, arm terug) is 1 q-commando van de firmware met zachte start en stop; ZWAAI_DUUR s per zwaai, de rest rekent de code zelf uit.
+ZWAAI_DUUR = 0.7   # tabblad Camera > Grijpbeweging > Opslaan
 KLAUW_LOS = 40   # tabblad Camera > Grijpbeweging > Opslaan
 PAUZE_BOVEN_BAKJE = 1.0   # tabblad Camera > Grijpbeweging > Opslaan
 KLAAR_NAZET = 0.15          # (V) s na de bevestiging dat de Bittle het laatste commando heeft, voor de servo's (robot.wacht_klaar)
 KLAAR_TIMEOUT = 5.0         # (V) s wachten op die bevestiging voor het script stopt met een melding
+# grijpen/naar_bakje.py probeert eerst de taakwachtrij van de firmware (q): de Bittle doet zelf de timing. Werkt dat niet, dan tussenstappen vanuit Python.
+Q_MAX_TEKENS = 120         # (A) langste q-commando in tekens (het paneel neemt 120 per commando); langere reeksen worden in stukken gestuurd
+Q_TOLERANTIE = 6           # (V) graden: zo dicht bij ARM_ACHTER na de q-reeks telt als 'q werkt'
+ZWAAI_MARGE = 0.5            # (V) s extra wachten na een zwaai voor de volgende fase begint (en voor de controle van de armhoek)
+KLAUW_WACHT = 1.0           # (V) s wachten na klauw open en klauw dicht (in het q-commando)
+Q_CONTROLE_HERHAAL = 1.0    # (V) s extra wachten en de armhoek nog eens lezen voor het script besluit dat q niet werkt
+ARM_ZWAAI_TIK = 0.08       # (V) terugval zonder q: seconden tussen twee hoeken
 BAKJE_TEST_POGINGEN = 5     # (V) keer dat de testmodus van naar_bakje.py een blokje in het bakje laat vallen
 ARM_SNELHEID = 200          # (V) graden per seconde, zacht starten en stoppen
 ARM_TIK = 0.02              # elke 0,02 s een nieuwe hoek sturen

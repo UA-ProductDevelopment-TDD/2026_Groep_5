@@ -31,8 +31,8 @@ Bewegen
                         grijp_fase_zakken / _klauw_dicht / _controle / _rechtstaan zijn de 4 fases apart (stapmodus);
                         grijp_origineel() en grijp_frame_sturen(hoeken, wacht) zijn de losse stukken
   stuur_stil(cmd)       idem, maar zonder te printen (veel kleine stapjes na elkaar)
-  beweeg(doelen, van, snelheid)   arm en/of klauw samen vloeiend naar {joint: hoek} (zacht starten en stoppen, 1 commando per tik),
-                        en wacht daarna tot de Bittle ze heeft ontvangen (wacht_klaar)
+  q_zwaai / q_wacht / q_sturen   taakwachtrij van de firmware (q): 1 zwaai = 1 q-commando met zachte start en stop, de Bittle doet zelf de timing
+  beweeg(doelen, van, snelheid)   terugval zonder q: arm en/of klauw vloeiend met tussenstappen vanuit Python
   wacht_klaar()         wacht tot alle commando's die het paneel kreeg echt bij de Bittle zijn aangekomen (wachtrij leeg)
   stuur(cmd, wacht=0)   1 los OpenCat-commando (bv. "i 2 40"), daarna 'wacht' seconden wachten
 
@@ -146,7 +146,7 @@ def gyro_voor(actie):
 
 
 def stuur_stil(cmd):
-    """Stuur 1 OpenCat-commando zonder het te printen (voor beweging in veel kleine stapjes, bv. beweeg())."""
+    """Stuur 1 OpenCat-commando zonder het te printen (bv. een lang commando dat je zelf al toont)."""
     _vraag("/api/robot/send", {"command": cmd})
 
 
@@ -163,17 +163,66 @@ def wacht_klaar():
     time.sleep(P.KLAAR_NAZET)
 
 
+def q_zwaai(joint, van, naar, duur):
+    """De zwaai van 'joint' van 'van' naar 'naar' in 'duur' s als sub-commando's voor EEN q-commando: [("i1 -22:182>", 182), ...] (tekst, ms).
+    De code rekent zelf uit hoeveel stapjes er in het q-commando passen (P.Q_MAX_TEKENS tekens, met het langste stapje; nooit meer),
+    verdeelt de hoeken met zachte start en stop (t*t*(3-2t): klein aan het begin en einde, groot in het midden; het laatste is exact
+    'naar') en geeft elk stapje evenveel tijd: duur / aantal. Format volgens docs.petoi.com (nested task queue): "i<joint> <hoek>:<ms>>"."""
+    afstand = abs(naar - van)
+    for aantal in range(max(1, min(afstand, 60)), 0, -1):
+        ms = max(1, int(round(duur * 1000 / aantal)))
+        hoeken = [round(van + (naar - van) * _zacht(k / aantal)) for k in range(1, aantal + 1)]
+        hoeken[-1] = naar
+        subs = [(f"i{joint} {hoek}:{ms}>", ms) for hoek in hoeken]
+        if 1 + sum(len(s) for s, _ in subs) <= P.Q_MAX_TEKENS:
+            return subs
+    raise SystemExit(f"Zelfs 1 stapje past niet in {P.Q_MAX_TEKENS} tekens.")
+
+def q_wacht(joint, hoek, ms):
+    """1 sub-commando dat de joint naar 'hoek' zet en daarna 'ms' ms wacht (klauw open/dicht, of de pauze boven het bakje)."""
+    return (f"i{joint} {hoek}:{int(ms)}>", int(ms))
+
+
+def q_commandos(subs, max_tekens=None):
+    """Knip een lijst sub-commando's in q-commando's van hoogstens max_tekens (standaard P.Q_MAX_TEKENS): [(tekst, duur_s), ...]."""
+    max_tekens = max_tekens or P.Q_MAX_TEKENS
+    stukken, tekst, ms = [], "q", 0
+    for sub, wacht in subs:
+        if len(sub) + 1 > max_tekens:
+            raise SystemExit(f"Het sub-commando {sub!r} past niet in {max_tekens} tekens.")
+        if len(tekst) + len(sub) > max_tekens:
+            stukken.append((tekst, ms / 1000))
+            tekst, ms = "q", 0
+        tekst, ms = tekst + sub, ms + wacht
+    if ms or tekst != "q":
+        stukken.append((tekst, ms / 1000))
+    return stukken
+
+
+def q_sturen(subs):
+    """Stuur de sub-commando's als q-commando('s') en wacht tot de Bittle ze heeft uitgevoerd: per stuk wacht_klaar() en dan de rest van
+    de som van de ':ms'-wachttijden (de Bittle doet de timing zelf). Geeft het aantal q-commando's."""
+    stukken = q_commandos(subs)
+    for tekst, duur in stukken:
+        begin = time.time()
+        stuur(tekst)
+        wacht_klaar()
+        rest = begin + duur - time.time()
+        if rest > 0:
+            time.sleep(rest)
+    return len(stukken)
+
+
 def _zacht(t):
     """Zacht starten en stoppen (smoothstep): 0 -> 1 voor t van 0 tot 1."""
     return t * t * (3 - 2 * t)
 
 
 def beweeg(doelen, van, snelheid):
-    """In 1 vloeiende beweging naar {joint: hoek} (zoals archive/v1/arm.py beweeg()): vanaf de hoeken 'van' ({joint: hoek}), met
+    """Terugval zonder q, zoals archive/v1/arm.py beweeg(): in 1 vloeiende beweging naar {joint: hoek} vanaf {joint: hoek} 'van', met
     'snelheid' graden per seconde voor het joint dat het verst moet (de rest komt gelijktijdig aan), zacht starten en stoppen
     (t*t*(3-2t)). Per tik (P.ARM_ZWAAI_TIK s) gaat 1 commando met alle joints ("i 1 180 2 40"); de arm blijft binnen -90..180 en de nek
-    (joint 0) wordt nooit gestuurd. Het laatste commando is exact de doelhoek. Wacht daarna tot de Bittle alles heeft ontvangen
-    (wacht_klaar). Geeft {"duur": gemeten seconden, "commandos": aantal}."""
+    (joint 0) wordt nooit gestuurd. Het laatste commando is exact de doelhoek; daarna wacht_klaar(). Geeft {"duur", "commandos"}."""
     doelen = {j: a for j, a in doelen.items() if j != P.NEK}
     if P.ARM in doelen:
         doelen[P.ARM] = max(-90, min(180, doelen[P.ARM]))
@@ -181,7 +230,7 @@ def beweeg(doelen, van, snelheid):
     if not joints:
         return {"duur": 0.0, "commandos": 0}
     duur = max(abs(doelen[j] - van.get(j, 0)) for j in joints) / max(snelheid, 1)
-    stuur = lambda hoeken: stuur_stil("i " + " ".join(f"{j} {hoeken[j]}" for j in joints))
+    stuur_hoeken = lambda hoeken: stuur_stil("i " + " ".join(f"{j} {hoeken[j]}" for j in joints))
     start, laatste, aantal = time.perf_counter(), None, 0
     while duur > 0:
         t = (time.perf_counter() - start) / duur
@@ -190,14 +239,13 @@ def beweeg(doelen, van, snelheid):
         f = _zacht(t)
         hoeken = {j: round(van.get(j, 0) + (doelen[j] - van.get(j, 0)) * f) for j in joints}
         if hoeken != laatste:
-            stuur(hoeken)
+            stuur_hoeken(hoeken)
             laatste, aantal = hoeken, aantal + 1
         time.sleep(P.ARM_ZWAAI_TIK)
-    stuur({j: round(doelen[j]) for j in joints})
+    stuur_hoeken({j: round(doelen[j]) for j in joints})
     gemeten = time.perf_counter() - start
     wacht_klaar()
     return {"duur": gemeten, "commandos": aantal + 1}
-
 
 def rechtstaan():
     """Laat de Bittle rechtstaan (kup) en wacht tot hij staat. Gyro volgens "stilstaan"."""
