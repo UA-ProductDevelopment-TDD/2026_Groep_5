@@ -26,6 +26,7 @@ import camera
 import kleuren
 import zoekzone
 import grijpzone
+import gyro_acties
 from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
 
@@ -871,7 +872,7 @@ def robot_outbox(after: int = 0):
 
 @app.post('/api/robot/state')
 def robot_state(body: dict):
-    relay.report(body.get('connected'), body.get('transport'))
+    relay.report(body.get('connected'), body.get('transport'), body.get('gyro'))
     return relay.status()
 
 
@@ -1009,6 +1010,28 @@ def grijp_opslaan(body: dict):
     """The Grijpbeweging Opslaan button: write the values into parameters.py."""
     grijp_live.set(body.get('values'))
     return grijp_live.save()
+
+
+gyro_live = gyro_acties.Live()
+
+
+@app.get('/api/gyro')
+def gyro_get():
+    """The gyro state per action the list shows now (robot.gyro_instellingen())."""
+    return gyro_live.get()
+
+
+@app.post('/api/gyro')
+def gyro_set(body: dict):
+    """Set the gyro state per action; scripts use it at their next action."""
+    return gyro_live.set(body.get('values'))
+
+
+@app.post('/api/gyro/opslaan')
+def gyro_opslaan(body: dict):
+    """The Gyro per handeling Opslaan button: write GYRO_PER_ACTIE into parameters.py."""
+    gyro_live.set(body.get('values'))
+    return gyro_live.save()
 
 
 @app.post('/api/camera/connected')

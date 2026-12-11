@@ -5,6 +5,13 @@ Scripts starten vanuit het control panel (tabblad Python scripts, ▶ Run). Het 
 PANEEL_URL. De Bluetooth-verbinding zit in het tabblad Robot, de camera in het tabblad Camera: scripts maken dus nooit
 zelf een Bluetooth- of cameraverbinding, alles loopt via het paneel.
 
+Gyro (auto-balance) per handeling: elke functie hieronder zet eerst zelf de juiste stand (P.GYRO_PER_ACTIE, live uit tabblad Robot >
+  Gyro per handeling), alleen als die anders is dan nu, en print "gyro aan (naar_bakje)" bij een wissel.
+  gyro(aan, reden)      de gyro ZEKER aan (gB) of uit (gb) zetten, alleen als hij nu anders staat; wacht P.GYRO_WISSEL_PAUZE
+  gyro_voor(actie)      de stand voor een handeling: wandelen, draaien, grijpen, stilstaan, rondkijken, naar_bakje, legen
+  gyro_stand()          True/False/None: staat de gyro nu aan, uit, of onbekend
+  gyro_instellingen()   {actie: True/False} zoals het paneel ze nu heeft
+
 Bewegen
   rechtstaan()          kup, wacht tot hij staat
   zoekhouding()         rechtstaan + arm naar ZOEK_ARMHOEK (camera kijkt schuin naar de mat)
@@ -23,6 +30,7 @@ Bewegen
                         volgens P.GRIJP_MANIER. grijp_instellingen() geeft de schuifjes van tabblad Camera > Grijpbeweging;
                         grijp_fase_zakken / _klauw_dicht / _controle / _rechtstaan zijn de 4 fases apart (stapmodus);
                         grijp_origineel() en grijp_frame_sturen(hoeken, wacht) zijn de losse stukken
+  stuur_stil(cmd)       idem, maar zonder te printen (veel kleine stapjes na elkaar)
   stuur(cmd, wacht=0)   1 los OpenCat-commando (bv. "i 2 40"), daarna 'wacht' seconden wachten
 
 Lezen
@@ -105,8 +113,44 @@ def stuur(cmd, wacht=0.0):
         time.sleep(wacht)
 
 
+def gyro_stand():
+    """True/False: de gyro (auto-balance) van de Bittle staat nu aan/uit, zoals tabblad Robot hem meldt. None = onbekend."""
+    return _vraag("/api/main").get("gyro")
+
+
+def gyro(aan, reden=""):
+    """Zet de gyro ZEKER aan (gB) of uit (gb), geen wisselknop. Alleen als de stand nu anders (of onbekend) is: dan print hij
+    "gyro aan (reden)" en wacht P.GYRO_WISSEL_PAUZE s. Geeft True als hij gewisseld heeft."""
+    if gyro_stand() is bool(aan):
+        return False
+    stuur(P.GYRO_AAN_CMD if aan else P.GYRO_UIT_CMD, P.GYRO_WISSEL_PAUZE)
+    print(f"gyro {'aan' if aan else 'uit'}" + (f" ({reden})" if reden else ""), flush=True)
+    return True
+
+
+def gyro_instellingen():
+    """De gyro per handeling zoals het tabblad Robot > Gyro per handeling hem nu heeft: {actie: True/False}.
+    Opgeslagen waarde: P.GYRO_PER_ACTIE."""
+    return _vraag("/api/gyro")
+
+
+def gyro_voor(actie):
+    """Zet de gyro goed voor een handeling (wandelen, draaien, grijpen, stilstaan, rondkijken, naar_bakje, legen), volgens P.GYRO_PER_ACTIE
+    (live uit het paneel). Alleen als de stand anders is dan nu. Een onbekende handeling stopt met een duidelijke melding."""
+    stand = gyro_instellingen()
+    if actie not in stand:
+        raise SystemExit(f"Onbekende handeling {actie!r} voor de gyro. Kies uit: {', '.join(stand)}.")
+    return gyro(stand[actie], actie)
+
+
+def stuur_stil(cmd):
+    """Stuur 1 OpenCat-commando zonder het te printen (voor beweging in veel kleine stapjes, bv. de zwaai in naar_bakje.py)."""
+    _vraag("/api/robot/send", {"command": cmd})
+
+
 def rechtstaan():
-    """Laat de Bittle rechtstaan (kup) en wacht tot hij staat."""
+    """Laat de Bittle rechtstaan (kup) en wacht tot hij staat. Gyro volgens "stilstaan"."""
+    gyro_voor("stilstaan")
     stuur(P.CMD_RECHT, P.WACHT_NA_KUP)
 
 
@@ -114,6 +158,7 @@ def zoekhouding():
     """Rechtstaan met de arm op P.ZOEK_ARMHOEK: de camera kijkt schuin naar de mat vóór de robot.
     Gebruikt de schuifwaarde van het paneel als die er is (tabblad Camera > Zoekhouding), anders P.ZOEK_ARMHOEK."""
     rechtstaan()
+    gyro_voor("rondkijken")
     hoek = _vraag('/api/zoek')['arm']
     stuur(f"i {P.ARM} {hoek}", P.ZOEK_ARM_WACHT)
 
@@ -122,6 +167,7 @@ def naderhouding():
     """Rechtstaan met de arm op NADER_ARMHOEK (lager dan ZOEK_ARMHOEK): de camera kijkt schuin naar beneden en een blokje
     vlak voor de klauw is nog in beeld. Gebruikt de schuifwaarde van het paneel (tabblad Camera > Zoekhouding en zones)."""
     rechtstaan()
+    gyro_voor("rondkijken")
     hoek = _vraag('/api/zoek')['nader_arm']
     stuur(f"i {P.ARM} {hoek}", P.ZOEK_ARM_WACHT)
 
@@ -199,28 +245,30 @@ def grijpklaar(stand):
 
 
 def stil():
-    """Laat de Bittle stilstaan (kbalance)."""
+    """Laat de Bittle stilstaan (kbalance). Gyro volgens "stilstaan"."""
+    gyro_voor("stilstaan")
     stuur(P.CMD_STIL, P.PAUZE_NA_STOP)
 
 
-def _gang(cmd, seconden):
+def _gang(actie, cmd, seconden):
+    gyro_voor(actie)
     stuur(cmd, max(0.0, float(seconden)))
     stil()
 
 
 def vooruit(seconden):
-    """Wandel 'seconden' seconden vooruit en blijf dan stilstaan."""
-    _gang(P.CMD_VOORUIT, seconden)
+    """Wandel 'seconden' seconden vooruit en blijf dan stilstaan. Gyro volgens "wandelen", daarna "stilstaan"."""
+    _gang("wandelen", P.CMD_VOORUIT, seconden)
 
 
 def draai_links(seconden):
-    """Draai 'seconden' seconden naar links op de plaats en blijf dan stilstaan."""
-    _gang(P.CMD_LINKS, seconden)
+    """Draai 'seconden' seconden naar links op de plaats en blijf dan stilstaan. Gyro volgens "draaien", daarna "stilstaan"."""
+    _gang("draaien", P.CMD_LINKS, seconden)
 
 
 def draai_rechts(seconden):
-    """Draai 'seconden' seconden naar rechts op de plaats en blijf dan stilstaan."""
-    _gang(P.CMD_RECHTS, seconden)
+    """Draai 'seconden' seconden naar rechts op de plaats en blijf dan stilstaan. Gyro volgens "draaien", daarna "stilstaan"."""
+    _gang("draaien", P.CMD_RECHTS, seconden)
 
 
 def _skills():
@@ -305,6 +353,7 @@ def grijp_beweging(manier=None):
     (alleen als het blokje vastzit). Geeft True (blokje vast) of False. Bij "skill" geeft ze None (daar valt niets te controleren)."""
     manier = manier or P.GRIJP_MANIER
     if manier == "skill":
+        gyro_voor("grijpen")
         skill(P.GRIJP_BASIS_SKILL, P.GRIJP_SKILL_DUUR)
         return None
     if manier != "eigen":
@@ -331,6 +380,7 @@ def _toon_frame(titel, hoeken, bron, uitgebreid):
 def grijp_fase_zakken(w, uitgebreid=False):
     """Fase 1, zakken: klauw open (w['klauw_open']), dan frame 1 t/m P.ZAK_FRAMES van de basisskill met de klauw open en in het
     laatste frame de extra diepte (w['zak_voor'], w['zak_achter']). w['zak_snelheid'] s tussen de frames."""
+    gyro_voor("grijpen")
     bron = grijp_origineel()
     print(f"Fase 1: zakken, klauw open op {w['klauw_open']}, frame 1 t/m {P.ZAK_FRAMES}.", flush=True)
     stuur(f"i {P.KLAUW} {w['klauw_open']}", P.GRIJP_PAUZE)
@@ -380,7 +430,8 @@ def grijp_fase_rechtstaan(w, vast, uitgebreid=False):
 
 
 def zitten():
-    """Laat de Bittle zitten."""
+    """Laat de Bittle zitten. Gyro volgens "legen"."""
+    gyro_voor("legen")
     skill(P.ZIT_SKILL, P.ZIT_WACHT)
 
 

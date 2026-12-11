@@ -20,8 +20,7 @@ BAUD = 115200
 TOON_COMMANDOS = False      # True = elk commando naar de Bittle printen
 STEM_UIT = True             # bij elke verbinding "XAd" sturen: de Bittle reageert niet meer op spraakcommando's
                             # (weer aanzetten kan met "XAc" in de seriele monitor of de Petoi-app)
-BALANS_UIT = True           # auto-balance (gyroscoop) UIT tijdens elk script: minder trillen/wiebelen.
-                            # Gebeurt bij het verbinden ('G'), en bij het afsluiten gaat hij weer aan.
+# De gyro (auto-balance) staat per handeling aan of uit: zie GYRO_PER_ACTIE bij GANG.
 
 # ============================================================ CAMERA
 # De XIAO ESP32S3 Sense draait het voorbeeld "CameraWebServer" (Arduino) en zit op hetzelfde wifi.
@@ -45,7 +44,13 @@ CMD_STIL = "kbalance"       # (A) stilstaan
 CMD_RECHT = "kup"           # rechtstaan
 CMD_RUST = "d"              # servo's uit (op het einde)
 TEKST_MAX = 19              # (A) langste tekstcommando over Bluetooth (1 BLE-pakket van 20 bytes, met regeleinde); langer wordt geweigerd
-PAUZE_NA_STOP = 0.5        # (V) stabiel staan na elke beweging
+# Gyro per handeling (True = gyro aan, False = uit). robot.py zet de juiste stand voor elke handeling, alleen als die anders is dan nu.
+# Uit bij wandelen, draaien en grijpen (anders wiebelt hij), aan bij stilstaan en bij de zwaai naar het bakje (anders valt hij om).
+# Afstellen: tabblad Robot > Gyro per handeling > Opslaan.
+GYRO_PER_ACTIE = {"wandelen": False, "draaien": False, "grijpen": False, "stilstaan": True, "rondkijken": True, "naar_bakje": True, "legen": False}   # tabblad Robot > Gyro per handeling > Opslaan
+GYRO_AAN_CMD, GYRO_UIT_CMD = "gB", "gb"   # (A) firmware: gB = gyro aan, gb = gyro uit (vaste stand, geen wisselknop)
+GYRO_WISSEL_PAUZE = 0.3     # (V) s wachten nadat de gyro is gewisseld
+PAUZE_NA_STOP = 0.5       # (V) stabiel staan na elke beweging
 WACHT_NA_KUP = 2.0          # (V) s wachten tot hij rechtstaat na "kup" (test_paneel.py)
 SKILL_WACHT = 2.0           # (V) s wachten na skill(naam) tot de skill klaar is (skill(naam, wacht=...) kan anders)
 ZIT_SKILL = "sit"           # (A) Petoi-skill voor zitten (naam in petoi_skills.json)
@@ -239,12 +244,16 @@ GRIJP_STAP_DUUR = 0.8       # (V) s voor de beweging naar voor
 # Naar voor door te WANDELEN (met open klauw), daarna weer knielen. 0 = niet wandelen, dan GRIJP_STAP.
 GRIJP_WANDEL_CMD = "kwkF"   # (A) gewone wandelgang
 GRIJP_WANDEL_TIJD = 0.6     # (M) s wandelen: verder = groter, minder = kleiner
-GRIJP_GYRO_UIT = False      # (M) gyroscoop uit tijdens het buigen (anders wiebelt hij heen en weer)
-GYRO_SCHAKEL = "G"          # Petoi-commando dat de gyroscoop aan/uit schakelt (wisselt telkens)
 # Kameel-houding + grondhoek van de arm, afgesteld met grijp_afstellen.py (wint van de waarden hierboven)
 # (bestand: GRIJP_POSE_BESTAND, onderaan)
 ARM_RUST = -25              # (M)zoekstand = camerahoek
-ARM_ACHTER = 180            # (M) boven het bakje
+ARM_ACHTER = 180   # tabblad Camera > Grijpbeweging > Opslaan
+# grijpen/naar_bakje.py: de arm zwaait vloeiend naar ARM_ACHTER, de klauw gaat open op KLAUW_LOS, PAUZE_BOVEN_BAKJE s wachten, terug naar ARM_RUST.
+ARM_ZWAAI_SNELHEID = 60   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUW_LOS = 40   # tabblad Camera > Grijpbeweging > Opslaan
+PAUZE_BOVEN_BAKJE = 0.6   # tabblad Camera > Grijpbeweging > Opslaan
+ARM_ZWAAI_TIK = 0.05        # (M) s tussen 2 hoeken tijdens de zwaai (Bluetooth: te snel = haperen, te traag = hakkelig)
+BAKJE_TEST_POGINGEN = 5     # (V) keer dat de testmodus van naar_bakje.py een blokje in het bakje laat vallen
 ARM_SNELHEID = 200          # (V) graden per seconde, zacht starten en stoppen
 ARM_TIK = 0.02              # elke 0,02 s een nieuwe hoek sturen
 CAMERA_BLIND_NA = 0.5       # (A) camera pas 0,5 s na "arm in rust" weer vertrouwen

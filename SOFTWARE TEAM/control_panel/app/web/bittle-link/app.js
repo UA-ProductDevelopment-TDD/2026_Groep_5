@@ -2,6 +2,7 @@ import {createLink} from './link.js';
 import {initConsole} from './console.js';
 import {createLocalStore, downloadJson, listFolderPacks, loadFolderPack, pickJson, saveFolderPack} from './pack.js';
 import {initSerialMonitor} from './serial-monitor.js';
+import {initGyroLijst, initGyroStatus} from './gyro.js';
 
 // Standalone Bittle Link: the robot console without the simulator. Buttons and imported skills live in this browser;
 // packs are shared through the repository's saved-motions/ folder.
@@ -60,13 +61,15 @@ $('connect').onclick = () => link.connect($('transport').value).catch(error => t
 $('disconnect').onclick = () => link.disconnect().catch(error => toast(error.message, true));
 $('developerMode').onchange = () => link.setDeveloperMode($('developerMode').checked).catch(error => toast(error.message, true));
 initSerialMonitor($('serialMonitor'), {link});
+initGyroStatus(link);
+initGyroLijst();   // alleen zichtbaar als het paneel-server antwoordt
 
 // Inside the control panel, the Python scripts tab drives the robot through this page's connection: the script queues
 // commands at the panel server, and this page fetches and sends them. Standalone Bittle Link has no such server.
 if (window.parent !== window && window.parent.location.pathname === '/panel') {
   let after = null;
   const report = () => fetch('/api/robot/state', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({connected: link.connected, transport: link.status().transport || null})}).catch(() => {});
+    body: JSON.stringify({connected: link.connected, transport: link.status().transport || null, gyro: !link.developerMode})}).catch(() => {});
   link.addEventListener('state', report);
   // Python scripts read the servo angles (lees_hoeken): pass on each j answer the robot gives.
   link.addEventListener('joints', ({detail}) => fetch('/api/robot/joints', {method: 'POST', headers: {'Content-Type': 'application/json'},

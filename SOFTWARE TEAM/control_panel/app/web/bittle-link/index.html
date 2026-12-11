@@ -16,9 +16,18 @@
     <button id="connect" class="primary">Connect Bittle</button>
     <button id="disconnect" disabled>Disconnect</button>
     <label class="check" title="Sends gb on connect to turn off gyro/balance assistance; gB turns it back on."><input id="developerMode" type="checkbox" checked> Gyro off (developer mode)</label>
+    <b id="gyroStatus" title="The robot's gyro (balance assistance) now. Python scripts switch it per action.">Gyro: onbekend</b>
   </div>
 </header>
 <main>
+  <section class="panel" id="gyroActies" hidden>
+    <details>
+      <summary>Gyro per handeling (Python scripts)</summary>
+      <p class="note">Vinkje = gyro AAN tijdens die handeling (het vinkje "Gyro off" hierboven werkt andersom). Scripts zetten de gyro zelf goed voor elke handeling; alleen als hij anders staat dan nu.</p>
+      <div id="gyroLijst"></div>
+      <button type="button" id="gyroOpslaan">Opslaan in parameters.py</button> <span id="gyroMelding" class="note"></span>
+    </details>
+  </section>
   <section class="panel"><div id="console"></div></section>
   <section class="panel">
     <details open><summary>Serial monitor</summary>

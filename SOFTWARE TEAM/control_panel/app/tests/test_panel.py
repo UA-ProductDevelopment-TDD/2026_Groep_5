@@ -16,6 +16,7 @@ import kleuren
 import server
 import zoekzone
 import grijpzone
+import gyro_acties
 
 PANEL = engine.ROOT / 'web' / 'panel'
 FIRMWARE = engine.PROJECT.parent / 'camera_firmware'
@@ -274,7 +275,8 @@ class GrijpzoneTest(unittest.TestCase):
             changed = {**grijpzone.DEFAULT, 'zak_snelheid': 0.85, 'zak_voor': 12, 'zak_achter': -5, 'klauw_open': 55,
                        'klauw_dicht': 4, 'klauw_snelheid': 10, 'pauze_onder': 1.5,
                        'klauw_vast_marge': 12, 'grijp_pogingen': 3, 'klauwzone_links': 0.25, 'klauwzone_boven': 0.4,
-                       'klauwzone_rechts': 0.8, 'klauwzone_onder': 0.9, 'klauw_min_oppervlak': 450}
+                       'klauwzone_rechts': 0.8, 'klauwzone_onder': 0.9, 'klauw_min_oppervlak': 450,
+                       'arm_achter': 150, 'arm_zwaai_snelheid': 90, 'klauw_los': 55, 'pauze_boven_bakje': 1.2}
             grijpzone.save(changed, path)
             text = path.read_text(encoding='utf-8')
             self.assertEqual(grijpzone.saved(path), changed)
@@ -289,7 +291,8 @@ class GrijpzoneTest(unittest.TestCase):
         for bad in ({'zak_snelheid': 0.04}, {'zak_snelheid': 1.5}, {'zak_voor': 41}, {'zak_achter': 1.5}, {'klauw_open': 91},
                     {'klauw_dicht': -11}, {'klauw_dicht': True}, {'klauw_snelheid': 4}, {'pauze_onder': 3.5}, {'pauze_onder': -1},
                     {'klauw_vast_marge': 0}, {'klauw_vast_marge': 31}, {'grijp_pogingen': 0}, {'grijp_pogingen': 6},
-                    {'klauwzone_links': 0.8}, {'klauwzone_onder': 0.4}, {'klauwzone_rechts': 1.5}, {'klauw_min_oppervlak': 0}):
+                    {'klauwzone_links': 0.8}, {'klauwzone_onder': 0.4}, {'klauwzone_rechts': 1.5}, {'klauw_min_oppervlak': 0},
+                    {'arm_achter': 89}, {'arm_achter': 181}, {'arm_zwaai_snelheid': 9}, {'klauw_los': 91}, {'pauze_boven_bakje': 3.5}):
             with self.assertRaises(ValueError, msg=str(bad)):
                 grijpzone.clean({**grijpzone.DEFAULT, **bad})
         for bad in ({'zak_snelheid': 0.5}, [1], {}):
@@ -314,6 +317,103 @@ class GrijpzoneTest(unittest.TestCase):
         script = (PANEL / 'grijpzone.js').read_text(encoding='utf-8')
         for key in grijpzone.FIELDS:
             self.assertIn(f"key: '{key}'", script)
+
+
+class GyroActiesTest(unittest.TestCase):
+    def test_save_rewrites_only_its_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            path.write_text(f'A = 1\n{gyro_acties.NAME} = {{"wandelen": True}}   # c\nB = 2\n', encoding='utf-8')
+            self.assertEqual(gyro_acties.saved(path), {**gyro_acties.DEFAULT, 'wandelen': True})
+            changed = {**gyro_acties.DEFAULT, 'grijpen': True, 'naar_bakje': False}
+            gyro_acties.save(changed, path)
+            text = path.read_text(encoding='utf-8')
+            self.assertEqual(gyro_acties.saved(path), changed)
+            self.assertTrue(text.startswith('A = 1\nGYRO_PER_ACTIE = {') and text.endswith('B = 2\n'))
+            self.assertEqual(text.count('\n'), 3)
+            path.write_text('A = 1\n', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                gyro_acties.save(gyro_acties.DEFAULT, path)
+
+    def test_bad_values_are_refused(self):
+        for bad in ({'grijpen': 1}, {'grijpen': 'ja'}, {'vliegen': True}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                gyro_acties.clean({**gyro_acties.DEFAULT, **bad})
+        for bad in ({'wandelen': True}, [1]):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                gyro_acties.clean(bad)
+
+    def test_real_parameters_file_and_routes(self):
+        real = gyro_acties.saved()
+        self.assertEqual(real, gyro_acties.clean(real))
+        sys.path.insert(0, str(gyro_acties.PARAMETERS.parent))
+        try:
+            import parameters
+            self.assertEqual(parameters.GYRO_PER_ACTIE, real)
+        finally:
+            del sys.path[0]
+        with TestClient(server.app) as client:
+            server.gyro_live = gyro_acties.Live()
+            self.assertEqual(client.get('/api/gyro').json(), real)
+            changed = {**real, 'grijpen': not real['grijpen']}
+            self.assertEqual(client.post('/api/gyro', json={'values': changed}).json(), changed)
+            self.assertEqual(client.post('/api/gyro', json={'values': {**changed, 'grijpen': 'x'}}).status_code, 400)
+            server.gyro_live = gyro_acties.Live()
+
+
+class GyroRobotTest(unittest.TestCase):
+    """robot.gyro / gyro_voor and the functions that call them, with a fake panel."""
+
+    @classmethod
+    def setUpClass(cls):
+        root = grijpzone.PARAMETERS.parent
+        sys.path.insert(0, str(root))
+        try:
+            import robot
+            cls.robot = robot
+        finally:
+            del sys.path[0]
+
+    def fake(self, stand):
+        """Replace the panel: state['gyro'] is the gyro now; every command is recorded, gB/gb change the state."""
+        state, sent = {'gyro': stand}, []
+        robot = self.robot
+
+        def vraag(pad, data=None):
+            if pad == '/api/main':
+                return {'gyro': state['gyro']}
+            if pad == '/api/gyro':
+                return dict(gyro_acties.DEFAULT)
+            sent.append(data['command'])
+            state['gyro'] = {'gB': True, 'gb': False}.get(data['command'], state['gyro'])
+            return {'n': len(sent)}
+        patches = [mock.patch.object(robot, '_vraag', vraag), mock.patch.object(robot.time, 'sleep')]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return state, sent
+
+    def test_gyro_sets_the_state_and_only_when_it_differs(self):
+        state, sent = self.fake(False)
+        self.assertTrue(self.robot.gyro(True, 'naar_bakje'))
+        self.assertEqual((sent, state['gyro']), (['gB'], True))
+        self.assertFalse(self.robot.gyro(True))
+        self.assertEqual(sent, ['gB'])
+        self.assertTrue(self.robot.gyro(False))
+        self.assertEqual((sent, state['gyro']), (['gB', 'gb'], False))
+
+    def test_unknown_state_is_set_anyway(self):
+        state, sent = self.fake(None)
+        self.assertTrue(self.robot.gyro(False))
+        self.assertEqual(sent, ['gb'])
+
+    def test_actions_set_their_gyro_before_moving(self):
+        state, sent = self.fake(True)
+        self.robot.vooruit(0.1)       # wandelen: uit, then stilstaan: aan
+        self.assertEqual([c for c in sent if c in ('gB', 'gb')], ['gb', 'gB'])
+        self.assertLess(sent.index('gb'), sent.index(self.robot.P.CMD_VOORUIT))
+        with self.assertRaises(SystemExit):
+            self.robot.gyro_voor('vliegen')
 
 
 class VolgenTest(unittest.TestCase):
@@ -481,7 +581,8 @@ class GrijpBewegingTest(unittest.TestCase):
         self.w = {**grijpzone.DEFAULT, 'klauw_open': 40, 'klauw_dicht': 0, 'klauw_snelheid': 20, 'pauze_onder': 0.0}
         patches = [mock.patch.object(self.robot, 'stuur', lambda cmd, wacht=0.0: self.sent.append((cmd, wacht))),
                    mock.patch.object(self.robot.time, 'sleep', lambda seconds: self.sent.append(('sleep', seconds))),
-                   mock.patch.object(self.robot, 'rechtstaan', lambda: self.sent.append(('rechtstaan', 0)))]
+                   mock.patch.object(self.robot, 'rechtstaan', lambda: self.sent.append(('rechtstaan', 0))),
+                   mock.patch.object(self.robot, 'gyro_voor', lambda actie: False)]   # the gyro has its own tests (GyroRobotTest)
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)

@@ -149,6 +149,7 @@ Als hij scheef loopt: `kwkArmF` proberen en opnieuw kalibreren.
 
 `BITTLE_NAAM "BittleC9"`, `VERBINDING "serieel"`, `BAUD 115200`, `STEM_UIT True` (`XAd`), `BALANS_UIT True`
 (`G` wisselt de gyro; bij afsluiten gaat hij weer aan).
+*Nieuwe opzet:* `BALANS_UIT`, `GRIJP_GYRO_UIT` en `GYRO_SCHAKEL` zijn vervangen door `GYRO_PER_ACTIE` (gyro aan/uit per handeling, `gB`/`gb` in plaats van het wisselcommando `G`; `robot.gyro_voor()`, afstellen in tabblad Robot > Gyro per handeling).
 
 ---
 

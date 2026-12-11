@@ -114,6 +114,7 @@ class RobotRelay:
         self.next = 1
         self.connected = False
         self.transport = None
+        self.gyro = None            # True/False: the robot's gyro (balance assistance) is on/off now, as the Robot tab reports it
         self.last_poll = 0.0
         self.camera = None          # {'host', 'stream', 'control'} while the Camera tab is connected
         self.joints = {'n': 0, 'angles': None}   # the latest 16 servo angles the robot reported (n counts the reports)
@@ -158,15 +159,18 @@ class RobotRelay:
             self.last_poll = time.monotonic()
             return [{'n': n, 'command': c} for n, c in self.commands if n > after], self.next - 1
 
-    def report(self, connected, transport=None):
+    def report(self, connected, transport=None, gyro=None):
+        """The Robot tab says whether it is connected and whether the robot's gyro is on now (True/False; None = unknown)."""
         with self.lock:
             self.connected, self.transport, self.last_poll = bool(connected), transport, time.monotonic()
+            self.gyro = gyro if isinstance(gyro, bool) else None
 
     def status(self):
         with self.lock:
             open_tab = time.monotonic() - self.last_poll < ROBOT_SEEN_S
             return {'robot_tab_open': open_tab, 'robot_connected': open_tab and self.connected,
-                    'transport': self.transport if open_tab else None, 'camera': self.camera}
+                    'transport': self.transport if open_tab else None, 'camera': self.camera,
+                    'gyro': self.gyro if open_tab and self.connected else None}
 
 
 class MainScript:

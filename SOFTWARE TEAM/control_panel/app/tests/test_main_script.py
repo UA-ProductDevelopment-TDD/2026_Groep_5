@@ -40,6 +40,18 @@ class RelayTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 relay.send(bad)
 
+    def test_gyro_state_is_the_one_the_robot_tab_reports(self):
+        relay = main_script.RobotRelay()
+        self.assertIsNone(relay.status()['gyro'])
+        relay.report(True, 'ble', True)
+        self.assertIs(relay.status()['gyro'], True)
+        relay.report(True, 'ble', False)
+        self.assertIs(relay.status()['gyro'], False)
+        relay.report(True, 'ble', 'yes')   # not a real answer
+        self.assertIsNone(relay.status()['gyro'])
+        relay.report(False, None, True)    # not connected: the state means nothing
+        self.assertIsNone(relay.status()['gyro'])
+
     def test_robot_counts_as_connected_only_while_its_tab_reports(self):
         relay = main_script.RobotRelay()
         self.assertFalse(relay.status()['robot_connected'])
@@ -299,6 +311,9 @@ class RobotModuleTest(unittest.TestCase):
         self.robot = robot
         self.sent = []
         self.addCleanup(sys.path.remove, str(main_script.ROBOT_SCRIPTS))
+        patch = mock.patch.object(robot, 'gyro_voor', lambda actie: False)   # the gyro per action has its own tests (GyroRobotTest)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_skill_accepts_names_with_or_without_k_and_refuses_unknown_ones(self):
         with mock.patch.object(self.robot, '_vraag', side_effect=lambda pad, data=None: self.sent.append(data)), \

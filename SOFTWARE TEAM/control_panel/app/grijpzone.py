@@ -13,6 +13,8 @@ range and default:
   grijp_pogingen  GRIJP_POGINGEN     how many times grijpen.py tries to close the claw in total before giving up
   klauwzone_links/boven/rechts/onder  KLAUWZONE_*  the rectangle (parts of the picture) where a clamped block shows; drawn on the live picture
   klauw_min_oppervlak KLAUW_MIN_OPPERVLAK  pixels of the block's colour needed inside it to count as "held"
+  arm_achter / arm_zwaai_snelheid / klauw_los / pauze_boven_bakje  ARM_ACHTER, ARM_ZWAAI_SNELHEID, KLAUW_LOS, PAUZE_BOVEN_BAKJE:
+                    the swing to the tray on the back (grijpen/naar_bakje.py): arm angle, speed (deg/s), claw opening, pause above the tray
 KLAUW_OPEN and KLAUW_DICHT are lines that were already in parameters.py: Opslaan rewrites their value (and comment).
 GRIJP_MANIER is not a slider: it is chosen in parameters.py. The sliders change `Live`; robot.grijp_beweging() asks for it.
 Opslaan writes the lines to parameters.py.
@@ -39,6 +41,10 @@ FIELDS = {
     'klauwzone_rechts': ('KLAUWZONE_RECHTS', float, 0.0, 1.0, 2, 0.7),
     'klauwzone_onder': ('KLAUWZONE_ONDER', float, 0.0, 1.0, 2, 0.95),
     'klauw_min_oppervlak': ('KLAUW_MIN_OPPERVLAK', int, 1, 20000, 0, 300),
+    'arm_achter': ('ARM_ACHTER', int, 90, 180, 0, 180),
+    'arm_zwaai_snelheid': ('ARM_ZWAAI_SNELHEID', int, 10, 200, 0, 60),
+    'klauw_los': ('KLAUW_LOS', int, 0, 90, 0, 40),
+    'pauze_boven_bakje': ('PAUZE_BOVEN_BAKJE', float, 0.0, 3.0, 1, 0.6),
 }
 DEFAULT = {key: field[5] for key, field in FIELDS.items()}
 
