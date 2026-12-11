@@ -12,8 +12,11 @@ its kind, range and default:
   erode, dilateer  RUIS_ERODE, RUIS_DILATEER   noise filter in DICHT
   ver_erode  RUIS_VER_ERODE       noise filter in VER (erode and dilate this often)
   masker     MASKER_TOON          show the colour masks in kleur_afstellen.py
-  doellijn   DOELLIJN             height in the picture (from the top) where the block's bottom edge lies when it is right in front of the claw (robot.nader_blokje, grijpklaar)
-  doellijn_marge DOELLIJN_MARGE   the block counts as "on the line" within this part of the picture height
+  doellijn   DOELLIJN             OLD, no longer used by robot.grijpklaar (the DOELVAK replaced it)
+  doellijn_marge DOELLIJN_MARGE   OLD, no longer used
+  doelvak_x, doelvak_y  DOELVAK_X, DOELVAK_Y   the centre of the DOELVAK (parts of the picture from the left / the top)
+  doelvak_b, doelvak_h  DOELVAK_B, DOELVAK_H   its width and height (parts of the picture). The block is "good" when the CENTRE of the
+                                   block lies inside it (robot.grijpklaar, robot.nader_blokje, grijpen.py)
 The sliders change `Live`; robot.zoekhouding() and kleur_afstellen.py ask for it. Opslaan writes the lines to parameters.py.
 """
 import ast
@@ -37,6 +40,10 @@ FIELDS = {
     'masker': ('MASKER_TOON', bool, 0, 1, 0, True),
     'doellijn': ('DOELLIJN', float, 0.05, 0.99, 2, 0.8),
     'doellijn_marge': ('DOELLIJN_MARGE', float, 0.0, 0.2, 2, 0.03),
+    'doelvak_x': ('DOELVAK_X', float, 0.0, 1.0, 2, 0.5),
+    'doelvak_y': ('DOELVAK_Y', float, 0.0, 1.0, 2, 0.66),
+    'doelvak_b': ('DOELVAK_B', float, 0.02, 1.0, 2, 0.3),
+    'doelvak_h': ('DOELVAK_H', float, 0.02, 1.0, 2, 0.12),
 }
 DEFAULT = {key: field[5] for key, field in FIELDS.items()}
 

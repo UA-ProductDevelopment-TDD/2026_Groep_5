@@ -17,6 +17,9 @@ range and default:
                     the swing to the tray on the back (grijpen/naar_bakje.py): arm angle; seconds one swing takes (the code works out the
                     number of steps and the time per step itself: one task-queue command per swing, soft start and stop); claw
                     opening; pause above the tray with the claw open
+  naar_voor       GRIJP_NAAR_VOOR    degrees the SHOULDERS of all four legs (joints 8-11) turn the same way, after the dip and before the claw
+                    closes, so the body slides forward 0.5-1 cm (a light forward lean, no walking); 0 = off, negative = the other way
+  naar_voor_duur  GRIJP_NAAR_VOOR_DUUR  seconds that slide takes (it comes back the same way after the lift)
 KLAUW_OPEN and KLAUW_DICHT are lines that were already in parameters.py: Opslaan rewrites their value (and comment).
 GRIJP_MANIER is not a slider: it is chosen in parameters.py. The sliders change `Live`; robot.grijp_beweging() asks for it.
 Opslaan writes the lines to parameters.py.
@@ -47,6 +50,8 @@ FIELDS = {
     'zwaai_duur': ('ZWAAI_DUUR', float, 0.5, 5.0, 1, 2.0),
     'klauw_los': ('KLAUW_LOS', int, 0, 90, 0, 40),
     'pauze_boven_bakje': ('PAUZE_BOVEN_BAKJE', float, 0.0, 3.0, 1, 0.6),
+    'naar_voor': ('GRIJP_NAAR_VOOR', int, -20, 20, 0, 5),
+    'naar_voor_duur': ('GRIJP_NAAR_VOOR_DUUR', float, 0.1, 3.0, 1, 0.5),
 
 }
 DEFAULT = {key: field[5] for key, field in FIELDS.items()}

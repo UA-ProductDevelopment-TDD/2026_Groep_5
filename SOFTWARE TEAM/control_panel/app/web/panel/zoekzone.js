@@ -17,12 +17,17 @@ const SLIDERS = [
   {key: 'dilateer', label: 'Dicht: ruisfilter dilatatie', min: 0, max: 5, show: v => `${v}`},
   {key: 'ver_erode', label: 'Ver: ruisfilter (0 = uit)', min: 0, max: 5, show: v => `${v}`},
   {key: 'masker', label: 'Maskers tonen in het script', check: true},
-  {key: 'doellijn', label: 'Doellijn (% van boven; onderrand van een blokje vlak voor de klauw)', min: 5, max: 99, scale: 100, show: percent},
-  {key: 'doellijn_marge', label: 'Doellijn: marge (% van de beeldhoogte)', min: 0, max: 20, scale: 100, show: percent},
+  {key: 'doelvak_x', label: 'Doelvak: midden (% van links)', min: 0, max: 100, scale: 100, show: percent},
+  {key: 'doelvak_y', label: 'Doelvak: midden (% van boven)', min: 0, max: 100, scale: 100, show: percent},
+  {key: 'doelvak_b', label: 'Doelvak: breedte (% van het beeld)', min: 2, max: 100, scale: 100, show: percent},
+  {key: 'doelvak_h', label: 'Doelvak: hoogte (% van het beeld)', min: 2, max: 100, scale: 100, show: percent},
+  {key: 'doellijn', label: 'Doellijn (OUD, wordt niet meer gebruikt)', min: 5, max: 99, scale: 100, show: percent},
+  {key: 'doellijn_marge', label: 'Doellijn: marge (OUD, wordt niet meer gebruikt)', min: 0, max: 20, scale: 100, show: percent},
 ];
 let values = {arm: -25, nader_arm: -20, zone: 0.6, scheiding: 0.5, soepeler: 20, min_ver: 0.0004, min_dicht: 0.002,
               erode: 1, dilateer: 1, ver_erode: 0, masker: true,
-              doellijn: 0.8, doellijn_marge: 0.03};
+              doellijn: 0.8, doellijn_marge: 0.03,
+              doelvak_x: 0.5, doelvak_y: 0.66, doelvak_b: 0.3, doelvak_h: 0.12};
 let timer = null;
 let busy = false;       // a slider is being dragged or a change is not handed over yet: do not overwrite the values
 let moveNext = false;   // false, or the name of the slider whose angle the arm goes to ('arm' or 'nader_arm')
@@ -52,11 +57,15 @@ function drawLines() {
   const top = image.offsetTop + image.offsetHeight * (1 - values.zone);
   $('zoekLijn').style.top = `${top}px`;
   $('zoekScheiding').style.top = `${top + image.offsetHeight * values.zone * values.scheiding}px`;
-  // The blue target line (the block's bottom edge is kept here by the arm) and the grey zone where the claw always is.
-  const target = $('doelLijn');
-  target.hidden = image.hidden || !image.offsetWidth;
-  if (target.hidden) return;
-  Object.assign(target.style, {left: `${image.offsetLeft}px`, width: `${image.offsetWidth}px`, top: `${image.offsetTop + image.offsetHeight * values.doellijn}px`});
+  $('doelLijn').hidden = true;   // the old blue line is replaced by the DOELVAK
+  // The DOELVAK: the centre of the block must lie inside this rectangle (the same fractions the scripts use).
+  const box = $('doelVak');
+  box.hidden = image.hidden || !image.offsetWidth;
+  if (box.hidden) return;
+  const w = image.offsetWidth, h = image.offsetHeight;
+  Object.assign(box.style, {left: `${image.offsetLeft + w * (values.doelvak_x - values.doelvak_b / 2)}px`,
+                            top: `${image.offsetTop + h * (values.doelvak_y - values.doelvak_h / 2)}px`,
+                            width: `${w * values.doelvak_b}px`, height: `${h * values.doelvak_h}px`});
 }
 
 // A script (blokje_volgen.py) can set values: fetch them every 2 s, unless a slider is being used.

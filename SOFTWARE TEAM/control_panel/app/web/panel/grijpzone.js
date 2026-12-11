@@ -22,10 +22,12 @@ const SLIDERS = [
   {key: 'zwaai_duur', label: 'Naar bakje: duur van een zwaai (s)', min: 5, max: 50, scale: 10, show: v => (v / 10).toFixed(1)},
   {key: 'klauw_los', label: 'Naar bakje: klauw open op (°)', min: 0, max: 90, show: v => `${v}`},
   {key: 'pauze_boven_bakje', label: 'Naar bakje: pauze boven het bakje met open klauw (s)', min: 0, max: 30, scale: 10, show: v => (v / 10).toFixed(1)},
+  {key: 'naar_voor', label: 'Grijpen: naar voren schuiven (° op de schouders, 0 = uit, negatief = andere kant)', min: -20, max: 20, show: v => `${v}`},
+  {key: 'naar_voor_duur', label: 'Grijpen: duur van het naar voren schuiven (s)', min: 1, max: 30, scale: 10, show: v => (v / 10).toFixed(1)},
 ];
 let values = {zak_voor: 0, zak_achter: 0, klauw_open: 40, klauw_dicht: 0, klauw_snelheid: 20, pauze_onder: 0.5, zak_snelheid: 0.6,
   klauw_vast_marge: 8, grijp_pogingen: 2, klauwzone_links: 0.3, klauwzone_boven: 0.5, klauwzone_rechts: 0.7, klauwzone_onder: 0.95,
-  klauw_min_oppervlak: 300, arm_achter: 180, zwaai_duur: 2.0, klauw_los: 40, pauze_boven_bakje: 0.6};
+  klauw_min_oppervlak: 300, arm_achter: 180, zwaai_duur: 2.0, klauw_los: 40, pauze_boven_bakje: 0.6, naar_voor: 5, naar_voor_duur: 0.5};
 let timer = null;
 
 function status(text, error = false) {
