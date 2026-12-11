@@ -216,8 +216,8 @@ DOELLIJN_MARGE = 0.03   # tabblad Camera > Zoekhouding en zones > Opslaan
 # DOELLIJN en DOELLIJN_MARGE zijn OUD en worden niet meer gebruikt: het DOELVAK vervangt ze. Het blokje ligt goed (robot.grijpklaar,
 # robot.nader_blokje, grijpen.py) als het MIDDELPUNT van het blokje in het DOELVAK ligt. X/Y = midden van het vak, B/H = breedte en hoogte
 # (fracties van het beeld; 0 = links/boven, 1 = rechts/onder). Instellen met de schuifjes of leren met grijpen.py modus "d".
-DOELVAK_X = 0.5   # tabblad Camera > Zoekhouding en zones > Opslaan
-DOELVAK_Y = 0.66   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_X = 0.61   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_Y = 0.69   # tabblad Camera > Zoekhouding en zones > Opslaan
 DOELVAK_B = 0.3   # tabblad Camera > Zoekhouding en zones > Opslaan
 DOELVAK_H = 0.12   # tabblad Camera > Zoekhouding en zones > Opslaan
 DOELVAK_LEER_POGINGEN = 8    # (V) pogingen in de leermodus van grijpen.py (typ k om eerder te stoppen)
