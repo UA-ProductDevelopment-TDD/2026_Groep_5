@@ -6,8 +6,8 @@ PANEEL_URL. De Bluetooth-verbinding zit in het tabblad Robot, de camera in het t
 zelf een Bluetooth- of cameraverbinding, alles loopt via het paneel.
 
 Gyro (auto-balance) per handeling: elke functie hieronder zet eerst zelf de juiste stand (P.GYRO_PER_ACTIE, live uit tabblad Robot >
-  Gyro per handeling), alleen als die anders is dan nu, en print "gyro aan (naar_bakje)" bij een wissel.
-  gyro(aan, reden)      de gyro ZEKER aan (gB) of uit (gb) zetten, alleen als hij nu anders staat; wacht P.GYRO_WISSEL_PAUZE
+  Gyro per handeling), stuurt het commando altijd en print "gyro aan (naar_bakje)" in OUTPUT.
+  gyro(aan, reden)      de gyro ZEKER aan (gB) of uit (gb) zetten, het commando gaat ALTIJD; wacht P.GYRO_WISSEL_PAUZE
   gyro_voor(actie)      de stand voor een handeling: wandelen, draaien, grijpen, stilstaan, rondkijken, naar_bakje, legen
   gyro_stand()          True/False/None: staat de gyro nu aan, uit, of onbekend
   gyro_instellingen()   {actie: True/False} zoals het paneel ze nu heeft
@@ -31,6 +31,9 @@ Bewegen
                         grijp_fase_zakken / _klauw_dicht / _controle / _rechtstaan zijn de 4 fases apart (stapmodus);
                         grijp_origineel() en grijp_frame_sturen(hoeken, wacht) zijn de losse stukken
   stuur_stil(cmd)       idem, maar zonder te printen (veel kleine stapjes na elkaar)
+  beweeg(doelen, van, snelheid)   arm en/of klauw samen vloeiend naar {joint: hoek} (zacht starten en stoppen, 1 commando per tik),
+                        en wacht daarna tot de Bittle ze heeft ontvangen (wacht_klaar)
+  wacht_klaar()         wacht tot alle commando's die het paneel kreeg echt bij de Bittle zijn aangekomen (wachtrij leeg)
   stuur(cmd, wacht=0)   1 los OpenCat-commando (bv. "i 2 40"), daarna 'wacht' seconden wachten
 
 Lezen
@@ -119,10 +122,9 @@ def gyro_stand():
 
 
 def gyro(aan, reden=""):
-    """Zet de gyro ZEKER aan (gB) of uit (gb), geen wisselknop. Alleen als de stand nu anders (of onbekend) is: dan print hij
-    "gyro aan (reden)" en wacht P.GYRO_WISSEL_PAUZE s. Geeft True als hij gewisseld heeft."""
-    if gyro_stand() is bool(aan):
-        return False
+    """Zet de gyro ZEKER aan (gB) of uit (gb), geen wisselknop. Stuurt het commando ALTIJD, ook als het paneel denkt dat de stand al
+    goed is (die onthouden stand klopt niet altijd met de echte Bittle), wacht P.GYRO_WISSEL_PAUZE s en print altijd
+    "gyro aan (reden)" in OUTPUT. Geeft altijd True."""
     stuur(P.GYRO_AAN_CMD if aan else P.GYRO_UIT_CMD, P.GYRO_WISSEL_PAUZE)
     print(f"gyro {'aan' if aan else 'uit'}" + (f" ({reden})" if reden else ""), flush=True)
     return True
@@ -136,7 +138,7 @@ def gyro_instellingen():
 
 def gyro_voor(actie):
     """Zet de gyro goed voor een handeling (wandelen, draaien, grijpen, stilstaan, rondkijken, naar_bakje, legen), volgens P.GYRO_PER_ACTIE
-    (live uit het paneel). Alleen als de stand anders is dan nu. Een onbekende handeling stopt met een duidelijke melding."""
+    (live uit het paneel). Stuurt het gyro-commando altijd (zie gyro()). Een onbekende handeling stopt met een duidelijke melding."""
     stand = gyro_instellingen()
     if actie not in stand:
         raise SystemExit(f"Onbekende handeling {actie!r} voor de gyro. Kies uit: {', '.join(stand)}.")
@@ -144,8 +146,57 @@ def gyro_voor(actie):
 
 
 def stuur_stil(cmd):
-    """Stuur 1 OpenCat-commando zonder het te printen (voor beweging in veel kleine stapjes, bv. de zwaai in naar_bakje.py)."""
+    """Stuur 1 OpenCat-commando zonder het te printen (voor beweging in veel kleine stapjes, bv. beweeg())."""
     _vraag("/api/robot/send", {"command": cmd})
+
+
+def wacht_klaar():
+    """Wacht tot elk commando dat een script aan het paneel gaf ook echt door het tabblad Robot naar de Bittle is geschreven
+    (de wachtrij is leeg), en daarna nog P.KLAAR_NAZET s voor de servo's. Een vaste wachttijd weet dat niet. Stopt met een duidelijke
+    melding als het na P.KLAAR_TIMEOUT s niet gelukt is (tabblad Robot dicht of verbinding weg)."""
+    doel = _vraag("/api/robot/klaar")["sent"]
+    einde = time.time() + P.KLAAR_TIMEOUT
+    while _vraag("/api/robot/klaar")["done"] < doel:
+        if time.time() > einde:
+            raise SystemExit(f"De Bittle kreeg de commando's niet binnen {P.KLAAR_TIMEOUT:g} s. Staat tabblad Robot open en verbonden?")
+        time.sleep(0.02)
+    time.sleep(P.KLAAR_NAZET)
+
+
+def _zacht(t):
+    """Zacht starten en stoppen (smoothstep): 0 -> 1 voor t van 0 tot 1."""
+    return t * t * (3 - 2 * t)
+
+
+def beweeg(doelen, van, snelheid):
+    """In 1 vloeiende beweging naar {joint: hoek} (zoals archive/v1/arm.py beweeg()): vanaf de hoeken 'van' ({joint: hoek}), met
+    'snelheid' graden per seconde voor het joint dat het verst moet (de rest komt gelijktijdig aan), zacht starten en stoppen
+    (t*t*(3-2t)). Per tik (P.ARM_ZWAAI_TIK s) gaat 1 commando met alle joints ("i 1 180 2 40"); de arm blijft binnen -90..180 en de nek
+    (joint 0) wordt nooit gestuurd. Het laatste commando is exact de doelhoek. Wacht daarna tot de Bittle alles heeft ontvangen
+    (wacht_klaar). Geeft {"duur": gemeten seconden, "commandos": aantal}."""
+    doelen = {j: a for j, a in doelen.items() if j != P.NEK}
+    if P.ARM in doelen:
+        doelen[P.ARM] = max(-90, min(180, doelen[P.ARM]))
+    joints = sorted(doelen)
+    if not joints:
+        return {"duur": 0.0, "commandos": 0}
+    duur = max(abs(doelen[j] - van.get(j, 0)) for j in joints) / max(snelheid, 1)
+    stuur = lambda hoeken: stuur_stil("i " + " ".join(f"{j} {hoeken[j]}" for j in joints))
+    start, laatste, aantal = time.perf_counter(), None, 0
+    while duur > 0:
+        t = (time.perf_counter() - start) / duur
+        if t >= 1.0:
+            break
+        f = _zacht(t)
+        hoeken = {j: round(van.get(j, 0) + (doelen[j] - van.get(j, 0)) * f) for j in joints}
+        if hoeken != laatste:
+            stuur(hoeken)
+            laatste, aantal = hoeken, aantal + 1
+        time.sleep(P.ARM_ZWAAI_TIK)
+    stuur({j: round(doelen[j]) for j in joints})
+    gemeten = time.perf_counter() - start
+    wacht_klaar()
+    return {"duur": gemeten, "commandos": aantal + 1}
 
 
 def rechtstaan():

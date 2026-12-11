@@ -19,13 +19,14 @@ const SLIDERS = [
   {key: 'klauwzone_onder', label: 'Klauwzone onder (% van het beeld)', min: 1, max: 100, scale: 100, show: v => `${v}%`},
   {key: 'klauw_min_oppervlak', label: 'Blokje vast: minstens zoveel pixels van de kleur in de klauwzone', min: 10, max: 5000, step: 10, show: v => `${v}`},
   {key: 'arm_achter', label: 'Naar bakje: armhoek boven het bakje (°)', min: 90, max: 180, show: v => `${v}`},
-  {key: 'arm_zwaai_snelheid', label: 'Naar bakje: zwaaisnelheid (°/s, laag = rustig)', min: 10, max: 200, show: v => `${v}`},
+  {key: 'arm_zwaai_snelheid', label: 'Naar bakje: zwaaisnelheid (°/s, laag = rustig; de klauw gaat even snel open)', min: 10, max: 200, show: v => `${v}`},
+  {key: 'arm_zwaai_tik', label: 'Naar bakje: tijd tussen 2 hoeken (ms, laag = vloeiender)', min: 10, max: 100, scale: 1000, show: v => `${v}`},
   {key: 'klauw_los', label: 'Naar bakje: klauw open op (°)', min: 0, max: 90, show: v => `${v}`},
-  {key: 'pauze_boven_bakje', label: 'Naar bakje: pauze boven het bakje (s)', min: 0, max: 30, scale: 10, show: v => (v / 10).toFixed(1)},
+  {key: 'pauze_boven_bakje', label: 'Naar bakje: pauze boven het bakje met open klauw (s)', min: 0, max: 30, scale: 10, show: v => (v / 10).toFixed(1)},
 ];
 let values = {zak_voor: 0, zak_achter: 0, klauw_open: 40, klauw_dicht: 0, klauw_snelheid: 20, pauze_onder: 0.5, zak_snelheid: 0.6,
   klauw_vast_marge: 8, grijp_pogingen: 2, klauwzone_links: 0.3, klauwzone_boven: 0.5, klauwzone_rechts: 0.7, klauwzone_onder: 0.95,
-  klauw_min_oppervlak: 300, arm_achter: 180, arm_zwaai_snelheid: 60, klauw_los: 40, pauze_boven_bakje: 0.6};
+  klauw_min_oppervlak: 300, arm_achter: 180, arm_zwaai_snelheid: 60, arm_zwaai_tik: 0.025, klauw_los: 40, pauze_boven_bakje: 0.6};
 let timer = null;
 
 function status(text, error = false) {

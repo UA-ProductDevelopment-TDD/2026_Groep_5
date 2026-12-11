@@ -112,6 +112,7 @@ class RobotRelay:
         self.lock = threading.Lock()
         self.commands = []          # [(number, command)]
         self.next = 1
+        self.done = 0               # highest command number the Robot tab has written to the robot (it asks for the next ones with `after`)
         self.connected = False
         self.transport = None
         self.gyro = None            # True/False: the robot's gyro (balance assistance) is on/off now, as the Robot tab reports it
@@ -157,7 +158,14 @@ class RobotRelay:
         """Commands after the given number; the Robot tab calls this as it polls."""
         with self.lock:
             self.last_poll = time.monotonic()
+            self.done = max(self.done, min(after, self.next - 1))   # the tab asks for what follows only after it wrote everything up to `after`
             return [{'n': n, 'command': c} for n, c in self.commands if n > after], self.next - 1
+
+    def queue(self):
+        """{sent, done}: number of the last command a script sent and of the last one the Robot tab has written to the robot.
+        Equal = nothing is waiting any more (robot.wacht_klaar)."""
+        with self.lock:
+            return {'sent': self.next - 1, 'done': self.done}
 
     def report(self, connected, transport=None, gyro=None):
         """The Robot tab says whether it is connected and whether the robot's gyro is on now (True/False; None = unknown)."""

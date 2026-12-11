@@ -248,11 +248,13 @@ GRIJP_WANDEL_TIJD = 0.6     # (M) s wandelen: verder = groter, minder = kleiner
 # (bestand: GRIJP_POSE_BESTAND, onderaan)
 ARM_RUST = -25              # (M)zoekstand = camerahoek
 ARM_ACHTER = 180   # tabblad Camera > Grijpbeweging > Opslaan
-# grijpen/naar_bakje.py: de arm zwaait vloeiend naar ARM_ACHTER, de klauw gaat open op KLAUW_LOS, PAUZE_BOVEN_BAKJE s wachten, terug naar ARM_RUST.
-ARM_ZWAAI_SNELHEID = 60   # tabblad Camera > Grijpbeweging > Opslaan
+# grijpen/naar_bakje.py: de arm zwaait vloeiend naar ARM_ACHTER (klauw dicht), dan gaat de klauw vloeiend open op KLAUW_LOS, PAUZE_BOVEN_BAKJE s wachten, terug naar ARM_RUST (klauw sluit onderweg).
+ARM_ZWAAI_SNELHEID = 78   # tabblad Camera > Grijpbeweging > Opslaan
+ARM_ZWAAI_TIK = 0.05   # tabblad Camera > Grijpbeweging > Opslaan
 KLAUW_LOS = 40   # tabblad Camera > Grijpbeweging > Opslaan
-PAUZE_BOVEN_BAKJE = 0.6   # tabblad Camera > Grijpbeweging > Opslaan
-ARM_ZWAAI_TIK = 0.05        # (M) s tussen 2 hoeken tijdens de zwaai (Bluetooth: te snel = haperen, te traag = hakkelig)
+PAUZE_BOVEN_BAKJE = 1.0   # tabblad Camera > Grijpbeweging > Opslaan
+KLAAR_NAZET = 0.15          # (V) s na de bevestiging dat de Bittle het laatste commando heeft, voor de servo's (robot.wacht_klaar)
+KLAAR_TIMEOUT = 5.0         # (V) s wachten op die bevestiging voor het script stopt met een melding
 BAKJE_TEST_POGINGEN = 5     # (V) keer dat de testmodus van naar_bakje.py een blokje in het bakje laat vallen
 ARM_SNELHEID = 200          # (V) graden per seconde, zacht starten en stoppen
 ARM_TIK = 0.02              # elke 0,02 s een nieuwe hoek sturen

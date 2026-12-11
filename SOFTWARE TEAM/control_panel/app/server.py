@@ -870,6 +870,13 @@ def robot_outbox(after: int = 0):
     return {'commands': commands, 'last': last}
 
 
+
+@app.get('/api/robot/klaar')
+def robot_queue():
+    """How far the Robot tab is: sent = last command number a script sent, done = last one written to the robot."""
+    return relay.queue()
+
+
 @app.post('/api/robot/state')
 def robot_state(body: dict):
     relay.report(body.get('connected'), body.get('transport'), body.get('gyro'))

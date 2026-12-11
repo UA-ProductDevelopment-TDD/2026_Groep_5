@@ -1,4 +1,4 @@
-﻿"""Checks for the four-tab control panel and its Camera tab."""
+"""Checks for the four-tab control panel and its Camera tab."""
 import gzip
 import json
 import re
@@ -17,6 +17,7 @@ import server
 import zoekzone
 import grijpzone
 import gyro_acties
+import main_script
 
 PANEL = engine.ROOT / 'web' / 'panel'
 FIRMWARE = engine.PROJECT.parent / 'camera_firmware'
@@ -276,7 +277,7 @@ class GrijpzoneTest(unittest.TestCase):
                        'klauw_dicht': 4, 'klauw_snelheid': 10, 'pauze_onder': 1.5,
                        'klauw_vast_marge': 12, 'grijp_pogingen': 3, 'klauwzone_links': 0.25, 'klauwzone_boven': 0.4,
                        'klauwzone_rechts': 0.8, 'klauwzone_onder': 0.9, 'klauw_min_oppervlak': 450,
-                       'arm_achter': 150, 'arm_zwaai_snelheid': 90, 'klauw_los': 55, 'pauze_boven_bakje': 1.2}
+                       'arm_achter': 150, 'arm_zwaai_snelheid': 90, 'arm_zwaai_tik': 0.03, 'klauw_los': 55, 'pauze_boven_bakje': 1.2}
             grijpzone.save(changed, path)
             text = path.read_text(encoding='utf-8')
             self.assertEqual(grijpzone.saved(path), changed)
@@ -292,7 +293,7 @@ class GrijpzoneTest(unittest.TestCase):
                     {'klauw_dicht': -11}, {'klauw_dicht': True}, {'klauw_snelheid': 4}, {'pauze_onder': 3.5}, {'pauze_onder': -1},
                     {'klauw_vast_marge': 0}, {'klauw_vast_marge': 31}, {'grijp_pogingen': 0}, {'grijp_pogingen': 6},
                     {'klauwzone_links': 0.8}, {'klauwzone_onder': 0.4}, {'klauwzone_rechts': 1.5}, {'klauw_min_oppervlak': 0},
-                    {'arm_achter': 89}, {'arm_achter': 181}, {'arm_zwaai_snelheid': 9}, {'klauw_los': 91}, {'pauze_boven_bakje': 3.5}):
+                    {'arm_achter': 89}, {'arm_achter': 181}, {'arm_zwaai_snelheid': 9}, {'arm_zwaai_tik': 0.009}, {'arm_zwaai_tik': 0.11}, {'klauw_los': 91}, {'pauze_boven_bakje': 3.5}):
             with self.assertRaises(ValueError, msg=str(bad)):
                 grijpzone.clean({**grijpzone.DEFAULT, **bad})
         for bad in ({'zak_snelheid': 0.5}, [1], {}):
@@ -393,14 +394,21 @@ class GyroRobotTest(unittest.TestCase):
             self.addCleanup(patch.stop)
         return state, sent
 
-    def test_gyro_sets_the_state_and_only_when_it_differs(self):
+    def test_gyro_always_sends_the_command_and_prints_it(self):
+        """The panel's remembered state does not always match the real Bittle, so the command goes every time."""
+        import contextlib
+        import io
         state, sent = self.fake(False)
-        self.assertTrue(self.robot.gyro(True, 'naar_bakje'))
-        self.assertEqual((sent, state['gyro']), (['gB'], True))
-        self.assertFalse(self.robot.gyro(True))
-        self.assertEqual(sent, ['gB'])
-        self.assertTrue(self.robot.gyro(False))
-        self.assertEqual((sent, state['gyro']), (['gB', 'gb'], False))
+        uit = io.StringIO()
+        with contextlib.redirect_stdout(uit):
+            self.assertTrue(self.robot.gyro(True, 'naar_bakje'))
+            self.assertEqual((sent, state['gyro']), (['gB'], True))
+            self.assertTrue(self.robot.gyro(True, 'naar_bakje'))      # the panel thinks it is on already: sent anyway
+            self.assertEqual(sent, ['gB', 'gB'])
+            self.assertTrue(self.robot.gyro(False))
+            self.assertEqual((sent, state['gyro']), (['gB', 'gB', 'gb'], False))
+        self.assertEqual(uit.getvalue().count('gyro aan (naar_bakje)'), 2)
+        self.assertIn('gyro uit', uit.getvalue())
 
     def test_unknown_state_is_set_anyway(self):
         state, sent = self.fake(None)
@@ -697,6 +705,145 @@ class GrijpBewegingTest(unittest.TestCase):
         text = (PANEL.parent / 'bittle-link' / 'app.js').read_text(encoding='utf-8')
         self.assertIn("startsWith('#pose ')", text)
         self.assertIn('link.sendPose(', text)
+        self.assertNotIn('#skill', text)                  # the swing is no skill any more
+        self.assertIn('after=${after', text)               # the tab tells the panel how far it wrote (the panel's "klaar")
+
+    def test_only_one_way_to_swing_remains(self):
+        for naam in ('skill_sturen', 'skill_bytes', 'skill_toon', 'arm_glij', 'aankomst'):
+            self.assertFalse(hasattr(self.robot, naam), naam)
+        for naam in ('ZWAAI_DUUR', 'ZWAAI_MANIER', 'ZWAAI_UPDATES_PER_S', 'ZWAAI_SKILL_STAP_S', 'ARM_VASTZET_PAUZE', 'KLAUW_LOS_SNELHEID'):
+            self.assertFalse(hasattr(self.robot.P, naam), naam)
+        for naam in ('zwaai_duur', 'arm_vastzet_pauze', 'klauw_los_snelheid', 'zwaai_updates_per_s'):
+            self.assertNotIn(naam, grijpzone.FIELDS)
+        for naam in ('arm_zwaai_snelheid', 'arm_zwaai_tik', 'arm_achter', 'klauw_los', 'pauze_boven_bakje'):
+            self.assertIn(naam, grijpzone.FIELDS)
+
+    def test_a_move_sends_arm_and_claw_together_soft_and_ends_on_the_target(self):
+        import contextlib
+        import io
+        klok, stuur = [0.0], []
+        robot = self.robot
+        with mock.patch.object(robot.time, 'perf_counter', lambda: klok[0]), \
+             mock.patch.object(robot.time, 'sleep', lambda s: klok.__setitem__(0, klok[0] + s)), \
+             mock.patch.object(robot, 'stuur_stil', stuur.append), mock.patch.object(robot, 'wacht_klaar', lambda: stuur.append('klaar')), \
+             mock.patch.object(robot.P, 'ARM_ZWAAI_TIK', 0.025), contextlib.redirect_stdout(io.StringIO()):
+            meting = robot.beweeg({1: 180, 2: 40}, {1: -25, 2: 0}, 100)
+        self.assertEqual(stuur[-2:], ['i 1 180 2 40', 'klaar'])           # exact target, THEN wait until the Bittle has it
+        opdrachten = [c for c in stuur if c != 'klaar']
+        self.assertTrue(all(len(c) <= 19 and c.startswith('i 1 ') and ' 2 ' in c for c in opdrachten))
+        armen = [int(c.split()[2]) for c in opdrachten]
+        self.assertEqual(armen, sorted(armen))
+        stap = [b - a for a, b in zip(armen, armen[1:])]
+        self.assertLess(armen[0] - -25, max(stap))                        # soft start
+        self.assertLess(stap[-1], max(stap))                              # soft stop
+        klauwen = [int(c.split()[4]) for c in opdrachten]
+        self.assertEqual(klauwen[-1], 40)
+        self.assertAlmostEqual(meting['duur'], 205 / 100, delta=0.05)     # the furthest joint sets the time: 205 degrees at 100 per second
+        self.assertEqual(meting['commandos'], len(opdrachten))
+
+    def test_a_move_never_sends_the_neck_and_keeps_the_arm_in_range(self):
+        stuur = []
+        robot = self.robot
+        with mock.patch.object(robot.time, 'sleep'), mock.patch.object(robot, 'stuur_stil', stuur.append), \
+             mock.patch.object(robot, 'wacht_klaar', lambda: None):
+            robot.beweeg({0: 30, 1: 250}, {0: 0, 1: 170}, 5000)
+        self.assertEqual(stuur[-1], 'i 1 180')
+
+    def test_wait_ready_waits_until_the_panel_says_the_queue_is_empty(self):
+        antwoorden = iter([{'sent': 7, 'done': 3}, {'sent': 7, 'done': 3}, {'sent': 7, 'done': 6}, {'sent': 7, 'done': 7}])
+        slaap = []
+        robot = self.robot
+        with mock.patch.object(robot, '_vraag', lambda pad, data=None: next(antwoorden)), \
+             mock.patch.object(robot.time, 'sleep', slaap.append):
+            robot.wacht_klaar()
+        self.assertEqual(slaap, [0.02, 0.02, robot.P.KLAAR_NAZET])        # polled until done == sent, then the servo settle time
+
+    def test_wait_ready_stops_with_a_message_when_the_bittle_never_gets_it(self):
+        robot = self.robot
+        klok = [0.0]
+        with mock.patch.object(robot, '_vraag', lambda pad, data=None: {'sent': 5, 'done': 2}), \
+             mock.patch.object(robot.time, 'time', lambda: klok[0]), \
+             mock.patch.object(robot.time, 'sleep', lambda s: klok.__setitem__(0, klok[0] + 1.0)):
+            with self.assertRaises(SystemExit) as stop:
+                robot.wacht_klaar()
+        self.assertIn('niet binnen', str(stop.exception))
+
+    def test_relay_knows_how_far_the_robot_tab_wrote(self):
+        relay = main_script.RobotRelay()
+        a, b, c = relay.send('i 1 1'), relay.send('i 1 2'), relay.send('i 1 3')
+        self.assertEqual(relay.queue(), {'sent': 3, 'done': 0})
+        relay.take(0)                                                     # fetched, not written yet: the tab asks again only when it is through
+        self.assertEqual(relay.queue()['done'], 0)
+        relay.take(b)                                                     # asking for what follows b: everything up to b was written
+        self.assertEqual(relay.queue(), {'sent': 3, 'done': 2})
+        relay.take(c)
+        self.assertEqual(relay.queue(), {'sent': 3, 'done': 3})
+        relay.take(0)                                                     # an old number never moves it back
+        self.assertEqual(relay.queue()['done'], 3)
+        with TestClient(server.app) as client:
+            self.assertEqual(set(client.get('/api/robot/klaar').json()), {'sent', 'done'})
+
+
+class NaarBakjeTest(unittest.TestCase):
+    """grijpen/naar_bakje.py: four phases, each really finished before the next, without a robot."""
+    W = {'arm_achter': 180, 'arm_zwaai_snelheid': 60, 'arm_zwaai_tik': 0.025, 'klauw_los': 40, 'klauw_dicht': 0, 'pauze_boven_bakje': 0.6}
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        root = grijpzone.PARAMETERS.parent
+        sys.path[:0] = [str(root), str(root / 'grijpen')]
+        try:
+            import robot
+            cls.robot = robot
+            spec = importlib.util.spec_from_file_location('naar_bakje', root / 'grijpen' / 'naar_bakje.py')
+            cls.script = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.script)
+        finally:
+            del sys.path[:2]
+
+    def run_swing(self):
+        import contextlib
+        import io
+        events, script, robot = [], self.script, self.robot
+        patches = [mock.patch.object(robot, 'gyro_voor', lambda actie: events.append(('gyro', actie))),
+                   mock.patch.object(robot, 'grijp_instellingen', lambda: dict(self.W)),
+                   mock.patch.object(robot, 'lees_hoeken', lambda cmd=None: [0, -25] + [0] * 14),
+                   mock.patch.object(robot, 'beweeg', lambda doelen, van, snelheid: events.append(('beweeg', dict(doelen), dict(van), snelheid))
+                                     or {'duur': 1.0, 'commandos': 40}),
+                   mock.patch.object(script.time, 'sleep', lambda s: events.append(('sleep', s)))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        uit = io.StringIO()
+        with contextlib.redirect_stdout(uit):
+            script.naar_bakje()
+        return events, uit.getvalue()
+
+    def test_arm_up_then_claw_open_then_pause_then_back_with_the_claw_closing_on_the_way(self):
+        events, uit = self.run_swing()
+        self.assertEqual(events, [
+            ('gyro', 'naar_bakje'),                                                  # gyro on first (robot.gyro always sends the command)
+            ('beweeg', {1: 180, 2: 0}, {1: -25, 2: 0}, 60),                          # 1. arm up, claw stays KLAUW_DICHT
+            ('beweeg', {2: 40}, {1: 180, 2: 0}, 60),                                 # 2. only then the claw opens
+            ('sleep', 0.6),                                                          # 3. PAUZE_BOVEN_BAKJE with the claw open
+            ('beweeg', {1: -25, 2: 0}, {1: 180, 2: 40}, 60)])                        # 4. back to ARM_RUST, the claw closes on the way
+        namen = ('Zwaai omhoog', 'Klauw opent', 'Pauze', 'Terug')
+        plaatsen = [uit.index(naam) for naam in namen]
+        self.assertEqual(plaatsen, sorted(plaatsen))                                 # every phase is printed, in order
+
+    def test_every_move_waits_for_the_bittle_before_the_next_phase(self):
+        """beweeg() ends with wacht_klaar(): checked on the real robot.py with a fake panel."""
+        robot = self.robot
+        gebeurd = []
+        with mock.patch.object(robot, 'stuur_stil', lambda cmd: gebeurd.append(cmd)), \
+             mock.patch.object(robot, 'wacht_klaar', lambda: gebeurd.append('klaar')), mock.patch.object(robot.time, 'sleep'):
+            robot.beweeg({2: 40}, {2: 0}, 1000)
+            robot.beweeg({1: -25}, {1: 180}, 1000)
+        self.assertEqual([c for c in gebeurd if c == 'klaar'], ['klaar', 'klaar'])
+        eerste = gebeurd.index('klaar')
+        self.assertEqual(gebeurd[eerste - 1], 'i 2 40')                              # the first move ends on its target, then it waits
+        self.assertTrue(all(c.startswith('i 2 ') for c in gebeurd[:eerste]))        # nothing of the second move is sent before that
 
 
 class CameraSettingsTest(unittest.TestCase):

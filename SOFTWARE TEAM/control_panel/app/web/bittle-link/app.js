@@ -94,10 +94,12 @@ if (window.parent !== window && window.parent.location.pathname === '/panel') {
           // "#pose 8 54 9 54 ..." (servo angle pairs): all those servos in ONE binary pose packet, so they move together.
           // Several "i" commands one after the other move the legs one group after the other.
           if (link.connected && command.startsWith('#pose ')) await link.sendPose(command.slice(6).trim().split(/\s+/).map(Number), 'Python script').catch(error => toast(error.message, true));
+          // A plain "i" joint command goes straight to the robot: press() also stops the running motion and redraws the state, which makes a swing hakkelig.
+          else if (link.connected && /^i[ \d-]+$/.test(command)) await Promise.resolve().then(() => link.sendCommand(command, 'Python script')).catch(error => toast(error.message, true));
           else if (link.connected) await link.press(command, 'Python script').catch(error => toast(error.message, true));
         }
       } catch {}
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await new Promise(resolve => setTimeout(resolve, 15));   // short, so the angles of a swing arrive evenly instead of in bursts every 100 ms
     }
   })();
 }
