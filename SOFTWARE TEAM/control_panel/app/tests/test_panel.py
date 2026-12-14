@@ -18,6 +18,7 @@ import zoekzone
 import grijpzone
 import gyro_acties
 import legenzone
+import draaizone
 import main_script
 
 PANEL = engine.ROOT / 'web' / 'panel'
@@ -479,6 +480,119 @@ class LegenTest(unittest.TestCase):
             self.assertIn(f'{key}: v =>', script)
         for way in legenzone.MANIEREN:
             self.assertIn(f'value="{way}"', page)
+
+
+class DraaiTest(unittest.TestCase):
+    """zoeken/draai_naar_blokje.py with a fake panel and a fake camera, and the saved slider values."""
+
+    W = {'stap': 0.3, 'marge': 0.15, 'pogingen': 3}
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        root = draaizone.PARAMETERS.parent
+        sys.path.insert(0, str(root))
+        try:
+            import robot
+            cls.robot = robot
+            spec = importlib.util.spec_from_file_location('draai_script', root / 'zoeken' / 'draai_naar_blokje.py')
+            cls.script = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.script)
+        finally:
+            del sys.path[0]
+
+    def zicht(self, x):
+        """A robot.Zicht with the brick's middle at x (None = not seen); the middle zone is around doelvak_x = 0.6."""
+        import numpy
+        vlek = None if x is None else ('rood', 0, 0, 10, 10, 'dicht')
+        w = {'doelvak_x': 0.6, 'arm': 7, 'zone': 1.0, 'scheiding': 0.25}
+        return self.robot.Zicht('rood', numpy.zeros((240, 320, 3), numpy.uint8), w, {}, [], vlek, None, None, None,
+                                None if x is None else (x, 0.5))
+
+    def run_draai(self, *places):
+        """draai_naar_blokje() seeing the brick at these places in turn: (result, commands sent)."""
+        sent, seen = [], iter(places)
+        robot = self.robot
+
+        def vraag(pad, data=None):
+            if pad == '/api/draai':
+                return dict(self.W)
+            if pad == '/api/gyro':
+                return dict(gyro_acties.DEFAULT)
+            sent.append(data['command'])
+            return {'n': len(sent)}
+        with mock.patch.object(robot, '_vraag', vraag), mock.patch.object(robot.time, 'sleep', lambda s: None), \
+                mock.patch.object(robot, 'zie_blokje', lambda kleur: self.zicht(next(seen))), \
+                mock.patch.object(robot, 'toon_live', lambda beeld: None):
+            return self.script.draai_naar_blokje('rood'), sent
+
+    def turns(self, sent):
+        P = self.robot.P
+        return [c for c in sent if c in (P.CMD_LINKS, P.CMD_RECHTS)]
+
+    def test_already_in_the_middle(self):
+        result, sent = self.run_draai(0.6)
+        self.assertTrue(result)
+        self.assertFalse(self.turns(sent))
+
+    def test_the_middle_zone_is_around_the_doelvak(self):
+        result, sent = self.run_draai(0.40, 0.46)      # 0.40 is in the middle of the picture, but left of the zone
+        self.assertTrue(result)
+        self.assertEqual(self.turns(sent), [self.robot.P.CMD_LINKS])
+
+    def test_turns_towards_the_brick_and_puts_the_arm_back(self):
+        P = self.robot.P
+        result, sent = self.run_draai(0.9, 0.2, 0.6)
+        self.assertTrue(result)
+        self.assertEqual(self.turns(sent), [P.CMD_RECHTS, P.CMD_LINKS])
+        for i, command in enumerate(sent):
+            if command == P.CMD_STIL:
+                self.assertEqual(sent[i + 1], f'i {P.ARM} 7')
+
+    def test_lost_a_few_pictures_in_a_row(self):
+        result, sent = self.run_draai(*[None] * self.robot.P.DRAAI_KWIJT_BEELDEN)
+        self.assertFalse(result)
+        self.assertFalse(self.turns(sent))
+
+    def test_seeing_it_again_resets_the_lost_count(self):
+        missed = [None] * (self.robot.P.DRAAI_KWIJT_BEELDEN - 1)
+        self.assertTrue(self.run_draai(*missed, 0.9, *missed, 0.6)[0])
+
+    def test_gives_up_after_the_tries(self):
+        result, sent = self.run_draai(*[0.9] * (self.W['pogingen'] + 1))
+        self.assertFalse(result)
+        self.assertEqual(len(self.turns(sent)), self.W['pogingen'])
+
+    def test_save_rewrites_only_its_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            old = ''.join(f'{name} = 0   # c\n' for name in draaizone.FIELDS.values())
+            path.write_text(f'A = 1\n{old}B = 2\n', encoding='utf-8')
+            changed = {'stap': 0.55, 'marge': 0.2, 'pogingen': 8}
+            draaizone.save(changed, path)
+            self.assertEqual(draaizone.saved(path), changed)
+            text = path.read_text(encoding='utf-8')
+            self.assertTrue(text.startswith('A = 1\n') and text.endswith('B = 2\n'))
+            self.assertEqual(text.count('\n'), len(draaizone.FIELDS) + 2)
+
+    def test_real_parameters_file_and_routes(self):
+        real = draaizone.saved()
+        self.assertEqual(real, {key: getattr(self.robot.P, name) for key, name in draaizone.FIELDS.items()})
+        with TestClient(server.app) as client:
+            server.draai_live = draaizone.Live()
+            self.assertEqual(client.get('/api/draai').json(), real)
+            changed = {**real, 'pogingen': 5}
+            self.assertEqual(client.post('/api/draai', json={'values': changed}).json(), changed)
+            self.assertEqual(client.post('/api/draai', json={'values': {**changed, 'stap': 9}}).status_code, 400)
+            server.draai_live = draaizone.Live()
+
+    def test_every_control_is_in_the_page(self):
+        page = (PANEL / 'index.html').read_text(encoding='utf-8')
+        script = (PANEL / 'draai.js').read_text(encoding='utf-8')
+        for key in draaizone.FIELDS:
+            low, high = draaizone.RANGES[key]
+            self.assertIn(f'id="draai-{key}" min="{low:g}" max="{high:g}"', page)
+            self.assertIn(f'{key}: v =>', script)
 
 
 class GyroRobotTest(unittest.TestCase):

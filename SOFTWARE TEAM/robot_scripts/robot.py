@@ -30,6 +30,7 @@ Bewegen
   draai_rechts(seconden)
   zitten()              de Petoi-skill uit parameters.ZIT_SKILL
   legen_instellingen()  keuzelijst en schuifjes van legen/legen.py (zitten, schudden, houden)
+  draai_instellingen()  schuifjes van zoeken/draai_naar_blokje.py (stap, middenzone, pogingen)
   skill(naam, wacht)    een ingebouwde Petoi-skill uit petoi_skills.json, bv. "sit" of "ksit"
   grijp_beweging(manier=None)  de grijpbeweging: originele kpickD ("skill") of de eigen, instelbare versie ("eigen"),
                         volgens P.GRIJP_MANIER. grijp_instellingen() geeft de schuifjes van tabblad Camera > Grijpbeweging;
@@ -722,6 +723,12 @@ def legen_instellingen():
     """De keuzelijst en schuifjes van legen/legen.py zoals ze nu in het paneel staan:
     {schud_manier, zit_wacht, aantal, hoek, tempo, houden}."""
     return _vraag("/api/legen")
+
+
+def draai_instellingen():
+    """De schuifjes van zoeken/draai_naar_blokje.py zoals ze nu in het paneel staan: {stap, marge, pogingen}.
+    Opgeslagen waarden: P.DRAAI_STAP_S, MIDDEN_MARGE, DRAAI_MAX_POGINGEN."""
+    return _vraag("/api/draai")
 
 
 def zitten():

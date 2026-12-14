@@ -28,6 +28,7 @@ import zoekzone
 import grijpzone
 import gyro_acties
 import legenzone
+import draaizone
 from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
 
@@ -1062,6 +1063,28 @@ def legen_opslaan(body: dict):
     """The Legen Opslaan button: write these LEGEN_* values into parameters.py."""
     legen_live.set(body.get('values'))
     return legen_live.save()
+
+
+draai_live = draaizone.Live()
+
+
+@app.get('/api/draai')
+def draai_get():
+    """The turning step, middle zone and tries the sliders show now (robot.draai_instellingen())."""
+    return draai_live.get()
+
+
+@app.post('/api/draai')
+def draai_set(body: dict):
+    """Set the values; zoeken/draai_naar_blokje.py uses them for its next picture."""
+    return draai_live.set(body.get('values'))
+
+
+@app.post('/api/draai/opslaan')
+def draai_opslaan(body: dict):
+    """The Draaien Opslaan button: write these values into parameters.py."""
+    draai_live.set(body.get('values'))
+    return draai_live.save()
 
 
 @app.post('/api/camera/connected')

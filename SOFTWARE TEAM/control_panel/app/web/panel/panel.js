@@ -4,6 +4,7 @@ import { startKleurgrenzen } from './kleurgrenzen.js';
 import { startZoekzone } from './zoekzone.js';
 import { startGrijpzone } from './grijpzone.js';
 import { startLegen } from './legen.js';
+import { startDraai } from './draai.js';
 
 const tabs = [...document.querySelectorAll('[role=tab]')];
 
@@ -28,5 +29,6 @@ startKleurgrenzen();
 startZoekzone();
 startGrijpzone();
 startLegen();
+startDraai();
 const scripts = startScripts();
 document.getElementById('tab-scripts').addEventListener('click', () => scripts.reload());

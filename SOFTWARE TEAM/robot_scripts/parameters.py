@@ -103,7 +103,7 @@ KLEUR_RUIS_KERNEL = 3      # (V) pixels: kleine vlekjes in het masker wegpoetsen
 KADER_DIKTE = 2             # (V) pixels: dikte van het kader om een gevonden blokje
 KADER_KLEUREN = {"rood": (0, 0, 255), "blauw": (255, 0, 0), "geel": (0, 255, 255), "groen": (0, 200, 0)}   # BGR, enkel voor het kader
 MIN_DEEL = 0.002            # vlekjes kleiner dan 0,2% van het beeld negeren (ruis)
-MIDDEN_MARGE = 0.15         # (V) blokje is "midden" binnen +-15% van de beeldbreedte
+MIDDEN_MARGE = 0.15         # (V) blokje is "midden" binnen +-15% van de beeldbreedte (zoek_blokje: rond het beeldmidden; draai_naar_blokje: rond DOELVAK_X)
 # Grijppositie (M): waar het blokje in beeld staat als het precies onder de klauw ligt.
 # 0 = bovenkant beeld, 1 = onderkant. Meten: blokje met de hand onder de klauw leggen en
 # in kleur_blokjes.py aflezen. Tot dan: oppervlak-regel uit zoek_en_grijp (6% van het beeld).
@@ -164,6 +164,10 @@ KIJK_HOEK = 60              # (A) 60 graden links en rechts kijken
 KIJK_PAUZE = 0.3            # (A) zo lang stilstaan per kijkrichting
 STAP = 0.50                 # max stuk in 1 keer vooruit
 KIJK_TIJDENS_WANDELEN = True  # (A) stoppen zodra hij onderweg iets ziet
+# zoeken/draai_naar_blokje.py: de middenzone is DOELVAK_X +- MIDDEN_MARGE. Schuifjes: tabblad Python scripts > zoeken/draai_naar_blokje.py.
+DRAAI_STAP_S = 0.4   # (M) s draaien per stapje
+DRAAI_MAX_POGINGEN = 12   # (V) zo vaak draaien, daarna False
+DRAAI_KWIJT_BEELDEN = 3     # (V) zoveel beelden na elkaar niets gezien = kwijt
 
 # ============================================================ NADEREN
 NADER_DRAAI = 10            # (V) graden per draaistapje
@@ -309,11 +313,11 @@ LEGEN_SKILL_DUUR = 6.0      # (M) s wachten tot de skill helemaal klaar is
 LEGEN_POSE = {8: 45, 9: 45, 10: 105, 11: 105, 12: 45, 13: 45, 14: -45, 15: -45}
 LEGEN_HOUDEN = 2.0   # tabblad Python scripts > Legen > Opslaan
 # legen/legen.py: LEGEN_HOUDEN, LEGEN_ZIT_WACHT en de LEGEN_SCHUD_* stel je ook in bij tabblad Python scripts > legen/legen.py > Opslaan.
-LEGEN_ZIT_WACHT = 2.0       # (V) s wachten na "ksit" tot hij zit
-LEGEN_SCHUD_MANIER = "voorpoten"   # (V) "voorpoten" = joints 8, 9, 12, 13; "achterpoten" = joints 14, 15
-LEGEN_SCHUD_AANTAL = 0    # (V) keer heen en weer (0 = niet schudden)
-LEGEN_SCHUD_HOEK = 10       # (M) graden heen en weer rond de sit-hoeken
-LEGEN_SCHUD_TEMPO = 0.4     # (M) s per keer heen en weer
+LEGEN_ZIT_WACHT = 2.0   # tabblad Python scripts > Legen > Opslaan
+LEGEN_SCHUD_MANIER = 'achterpoten'   # tabblad Python scripts > Legen > Opslaan
+LEGEN_SCHUD_AANTAL = 3   # tabblad Python scripts > Legen > Opslaan
+LEGEN_SCHUD_HOEK = 10   # tabblad Python scripts > Legen > Opslaan
+LEGEN_SCHUD_TEMPO = 0.4   # tabblad Python scripts > Legen > Opslaan
 LEGEN_ARM_WACHT = 0.5       # (V) s wachten tot de arm op ARM_RUST staat
 LEGEN_DUUR = 2.0            # (V) s wachten tot hij helemaal zit (en tot hij weer recht staat)
 LEGEN_ZIT_TIJD = 1.0        # (V) s wachten na "kbalance" op het einde
