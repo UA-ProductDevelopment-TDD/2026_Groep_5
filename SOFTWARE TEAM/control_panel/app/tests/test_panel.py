@@ -600,7 +600,7 @@ class NaderTest(unittest.TestCase):
     """zoeken/naderen.py with a fake panel and faked pictures, and the saved slider values."""
 
     W = {'stap': 0.5, 'klein': 0.3, 'max': 60, 'wacht': 0.4, 'stap_min': 0.1, 'draai_min': 0.1, 'manier': 'stapjes',
-         'stop_lijn': 0.65, 'vooruitkijk': 0, 'achteruit': 0.2}
+         'stop_lijn': 0.65, 'vooruitkijk': 0, 'achteruit': 0.2, 'pogingen': 2}
 
     @classmethod
     def setUpClass(cls):
@@ -899,6 +899,35 @@ class NaderTest(unittest.TestCase):
         moves = [c for c in sent if c in (self.robot.P.CMD_VOORUIT, self.robot.P.CMD_ACHTERUIT)]
         self.assertEqual(moves, [self.robot.P.CMD_ACHTERUIT])
 
+    def approach_and_grab(self, approached, grabbed, attempts=2):
+        """naderen_en_grijpen() with these answers of naderen() and grijpen_naar_bakje(): (result, calls in order)."""
+        calls, approached, grabbed = [], iter(approached), iter(grabbed)
+        script = self.script
+        with mock.patch.object(self.robot, '_vraag', self.fake_vraag([], {**self.W, 'pogingen': attempts})), \
+                mock.patch.object(script, 'naderen', lambda kleur: calls.append('nader') or next(approached)), \
+                mock.patch.object(script.grijpen_naar_bakje, 'grijpen_naar_bakje',
+                                  lambda kleur: calls.append('grijp') or next(grabbed)), \
+                mock.patch.object(script, '_weer_in_beeld', lambda kleur: calls.append('kijk')):
+            return script.naderen_en_grijpen('rood'), calls
+
+    def test_approaches_and_grabs_until_it_is_in_the_bin(self):
+        self.assertEqual(self.approach_and_grab([True], [True]), (True, ['nader', 'grijp']))
+        self.assertEqual(self.approach_and_grab([True, True], [False, True]),
+                         (True, ['nader', 'grijp', 'kijk', 'nader', 'grijp']))
+        self.assertEqual(self.approach_and_grab([True, True], [False, False]),
+                         (False, ['nader', 'grijp', 'kijk', 'nader', 'grijp']))
+        self.assertEqual(self.approach_and_grab([True], [False], attempts=1), (False, ['nader', 'grijp']))
+        self.assertEqual(self.approach_and_grab([False], []), (False, ['nader']))
+
+    def test_backs_up_before_a_new_attempt_only_when_the_brick_is_out_of_view(self):
+        for seen, backs_up in ((True, []), (False, ['rood'])):
+            called = []
+            with mock.patch.object(self.script, '_zoekhouding', lambda: None), \
+                    mock.patch.object(self.script, '_kijk_zoek', lambda kleur: self.zicht(seen)), \
+                    mock.patch.object(self.script, '_achteruit_tot_zichtbaar', called.append):
+                self.script._weer_in_beeld('rood')
+            self.assertEqual(called, backs_up)
+
     def test_real_parameters_file_and_routes(self):
         real = naderzone.saved()
         self.assertEqual(real, {key: getattr(self.robot.P, name) for key, name in naderzone.FIELDS.items()})
@@ -906,7 +935,7 @@ class NaderTest(unittest.TestCase):
             path = Path(folder) / 'parameters.py'
             path.write_bytes(naderzone.PARAMETERS.read_bytes())
             changed = {'stap': 0.7, 'klein': 0.15, 'max': 120, 'wacht': 0.6, 'stap_min': 0.08, 'draai_min': 0.12,
-                       'manier': 'stapjes', 'stop_lijn': 0.7, 'vooruitkijk': 1.5, 'achteruit': 0.3}
+                       'manier': 'stapjes', 'stop_lijn': 0.7, 'vooruitkijk': 1.5, 'achteruit': 0.3, 'pogingen': 3}
             naderzone.save(changed, path)
             self.assertEqual(naderzone.saved(path), changed)
             self.assertEqual(path.read_bytes().count(b'\n'), naderzone.PARAMETERS.read_bytes().count(b'\n'))

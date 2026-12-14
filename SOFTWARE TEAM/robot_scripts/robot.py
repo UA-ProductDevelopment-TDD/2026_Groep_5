@@ -756,7 +756,7 @@ def draai_instellingen():
 
 
 def naderen_instellingen():
-    """De schuifjes van zoeken/naderen.py zoals ze nu in het paneel staan: {manier, stop_lijn, vooruitkijk, achteruit, stap, klein, max, wacht, stap_min, draai_min}.
+    """De schuifjes van zoeken/naderen.py zoals ze nu in het paneel staan: {manier, stop_lijn, vooruitkijk, achteruit, stap, klein, max, wacht, stap_min, draai_min, pogingen}.
     Opgeslagen waarden: P.NADEREN_MANIER, STOP_LIJN, STOP_VOORUITKIJK, ACHTERUIT_STAP_S, VOORUIT_STAP_S, VOORUIT_STAP_KLEIN_S, NADEREN_MAX_SECONDEN, NA_BEWEGING_WACHT,
     VOORUIT_STAP_MIN_S, DRAAI_STAP_MIN_S."""
     return _vraag("/api/nader")

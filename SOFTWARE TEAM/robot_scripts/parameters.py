@@ -179,6 +179,7 @@ ACHTERUIT_STAP_S = 0.2   # tabblad Python scripts > Naderen > Opslaan
 NA_BEWEGING_WACHT = 0.4   # tabblad Python scripts > Naderen > Opslaan
 VOORUIT_STAP_MIN_S = 0.1   # tabblad Python scripts > Naderen > Opslaan
 DRAAI_STAP_MIN_S = 0.05   # tabblad Python scripts > Naderen > Opslaan
+NADER_POGINGEN = 2   # tabblad Python scripts > Naderen > Opslaan
 NADEREN_MIDDEN_MARGE_MIN = 0.08   # (V) toegelaten zijafwijking vlak voor het DOELVAK (fractie van de breedte); ver weg MIDDEN_MARGE
 NADEREN_ZELFDE_PIXELS = 8   # (V) 2 beelden komen overeen als het middelpunt van het blokje hooguit zoveel pixels verschilt
 NADEREN_BEELDEN_MAX = 6   # (V) zoveel beelden proberen om er 2 gelijke na elkaar te krijgen, dan opnieuw (nog niet bewegen)

@@ -12,14 +12,15 @@ from pathlib import Path
 PARAMETERS = Path(__file__).resolve().parents[2] / 'robot_scripts' / 'parameters.py'
 FIELDS = {'stap': 'VOORUIT_STAP_S', 'klein': 'VOORUIT_STAP_KLEIN_S', 'max': 'NADEREN_MAX_SECONDEN',
           'wacht': 'NA_BEWEGING_WACHT', 'stap_min': 'VOORUIT_STAP_MIN_S', 'draai_min': 'DRAAI_STAP_MIN_S',
-          'manier': 'NADEREN_MANIER', 'stop_lijn': 'STOP_LIJN', 'vooruitkijk': 'STOP_VOORUITKIJK', 'achteruit': 'ACHTERUIT_STAP_S'}
+          'manier': 'NADEREN_MANIER', 'stop_lijn': 'STOP_LIJN', 'vooruitkijk': 'STOP_VOORUITKIJK', 'achteruit': 'ACHTERUIT_STAP_S',
+          'pogingen': 'NADER_POGINGEN'}
 RANGES = {'stap': (0.2, 1.5), 'klein': (0.05, 0.6), 'max': (10, 300), 'wacht': (0, 2), 'stap_min': (0.03, 0.4),
           'draai_min': (0.03, 0.4), 'stop_lijn': (0.2, 0.95),
-          'vooruitkijk': (0, 5), 'achteruit': (0.05, 0.6)}
+          'vooruitkijk': (0, 5), 'achteruit': (0.05, 0.6), 'pogingen': (1, 5)}
 CHOICES = {'manier': ('doorlopend', 'stapjes')}
-WHOLE = ('max',)
+WHOLE = ('max', 'pogingen')
 DEFAULT = {'stap': 0.5, 'klein': 0.2, 'max': 150, 'wacht': 0.4, 'stap_min': 0.1, 'draai_min': 0.1, 'manier': 'doorlopend',
-           'stop_lijn': 0.45, 'vooruitkijk': 2, 'achteruit': 0.2}
+           'stop_lijn': 0.45, 'vooruitkijk': 2, 'achteruit': 0.2, 'pogingen': 2}
 
 
 def _one(key, value):

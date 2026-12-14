@@ -3,8 +3,8 @@
 const $ = id => document.getElementById(id);
 const SLIDERS = {stap: v => `${v.toFixed(2)} s`, klein: v => `${v.toFixed(2)} s`, max: v => `${v} s`,
   wacht: v => `${v.toFixed(2)} s`, stap_min: v => `${v.toFixed(2)} s`, draai_min: v => `${v.toFixed(2)} s`,
-  stop_lijn: v => v.toFixed(2), vooruitkijk: v => `${v} beelden`, achteruit: v => `${v.toFixed(2)} s`};
-let values = {stap: 0.5, klein: 0.2, max: 150, wacht: 0.4, stap_min: 0.1, draai_min: 0.1, manier: 'doorlopend', stop_lijn: 0.45, vooruitkijk: 2, achteruit: 0.2};
+  stop_lijn: v => v.toFixed(2), vooruitkijk: v => `${v} beelden`, achteruit: v => `${v.toFixed(2)} s`, pogingen: v => `${v} keer`};
+let values = {stap: 0.5, klein: 0.2, max: 150, wacht: 0.4, stap_min: 0.1, draai_min: 0.1, manier: 'doorlopend', stop_lijn: 0.45, vooruitkijk: 2, achteruit: 0.2, pogingen: 2};
 let timer = null;
 
 function status(text, error = false) {

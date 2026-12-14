@@ -1,7 +1,11 @@
 """
-naderen.py  -  naar een blokje wandelen tot het in het DOELVAK ligt (nog zonder grijpen)
-========================================================================================
-Wat het doet: naderen(kleur), de hele tijd met de klauw DICHT (hij gaat pas open als het grijpen begint):
+naderen.py  -  naar een blokje wandelen tot het in het DOELVAK ligt, en het dan grijpen
+=======================================================================================
+Wat het doet: naderen_en_grijpen(kleur) doet naderen(kleur) en daarna meteen grijpen_naar_bakje(kleur) uit
+grijpen/grijpen_naar_bakje.py (hetzelfde grijpen als de testmodus van grijpen.py). Mislukt het grijpen, dan kijkt hij of hij het blokje
+nog ziet (zo niet: stapjes achteruit) en nadert en grijpt opnieuw, in totaal hooguit NADER_POGINGEN keer. True = het blokje is in het
+bakje. False = niet, of naderen lukte niet.
+naderen(kleur), de hele tijd met de klauw DICHT (hij gaat pas open als het grijpen begint):
   Verre stuk (zoekhouding), op een van twee manieren (NADEREN_MANIER):
     1. draai_naar_blokje(kleur): op de plaats draaien tot het blokje recht voor hem ligt.
     "doorlopend": 2. hij wandelt (CMD_VOORUIT) en kijkt intussen. Ligt het blokje meer dan MIDDEN_MARGE opzij, dan stuurt hij
@@ -29,13 +33,16 @@ De gyro volgt GYRO_PER_ACTIE bij wandelen, draaien en stilstaan. In de kijkhoudi
 waarmee het DOELVAK is afgesteld.
 
 Keuze en schuifjes (tabblad Python scripts, boven de uitleg; Opslaan zet ze in parameters.py): NADEREN_MANIER, STOP_LIJN, STOP_VOORUITKIJK, ACHTERUIT_STAP_S, VOORUIT_STAP_S, VOORUIT_STAP_KLEIN_S,
-VOORUIT_STAP_MIN_S, DRAAI_STAP_MIN_S, NA_BEWEGING_WACHT, NADEREN_MAX_SECONDEN, en de schuifjes van "Draaien". Ze werken ook
+VOORUIT_STAP_MIN_S, DRAAI_STAP_MIN_S, NA_BEWEGING_WACHT, NADEREN_MAX_SECONDEN, NADER_POGINGEN, en de schuifjes van "Draaien". Ze werken ook
 terwijl het script loopt (de maximale tijd vanaf de volgende poging).
 
-Hoe testen: tabblad Robot > Connect Bittle en tabblad Camera > Connect, dan ▶ Run. Typ de kleur, leg het blokje 20 tot 50 cm
-voor hem (recht of schuin) en druk Enter. Als hij stopt: "Ligt het blokje goed om te grijpen? j/n".
+Hoe testen: tabblad Robot > Connect Bittle en tabblad Camera > Connect, dan ▶ Run. Kies n (enkel naderen) of g (naderen en grijpen),
+typ de kleur, leg het blokje 20 tot 50 cm voor hem (recht of schuin) en druk Enter.
+  n: als hij stopt: "Ligt het blokje goed om te grijpen? j/n".
+  g: hij nadert, grijpt en legt het blokje in het bakje, daarna "In het bakje? j/n". Zitten er BAKJE_LEEG_NA blokjes in, dan vraagt
+     hij om het bakje met de hand leeg te maken.
 
-Klaar als: recht en schuin telkens minstens 4 van de 5 keer j.
+Klaar als: n: recht en schuin telkens minstens 4 van de 5 keer j. g: de meeste keren j.
 """
 
 NODIG = ["robot", "camera"]
@@ -55,6 +62,7 @@ for _map in ("kleur", "grijpen", "zoeken"):
 import cv2
 import draai_naar_blokje
 import grijpen
+import grijpen_naar_bakje
 
 # stil = laatste beweging, z = laatst gebruikte beeld; x en doelvak_x = waar het blokje het laatst opzij lag (beide houdingen);
 # y = de hoogte waarop het het laatst in de ZOEKHOUDING gezien is.
@@ -411,25 +419,81 @@ def naderen(kleur):
     return False
 
 
+def _weer_in_beeld(kleur):
+    """Na een mislukte greep ligt het blokje vaak onder de klauw, buiten beeld in de zoekhouding: dan eerst achteruit, anders
+    vindt naderen() het niet."""
+    _zoekhouding()
+    z = _kijk_zoek(kleur)
+    if z is None or z.vlek is None:
+        _achteruit_tot_zichtbaar(kleur)
+
+
+def naderen_en_grijpen(kleur):
+    """naderen(kleur) en dan grijpen_naar_bakje(kleur), bij een mislukte greep opnieuw, hooguit NADER_POGINGEN keer.
+    True = het blokje is in het bakje; False = niet gegrepen, of naderen lukte niet."""
+    poging = 0
+    while poging < (pogingen := robot.naderen_instellingen()["pogingen"]):   # het schuifje werkt ook tijdens het lopen
+        poging += 1
+        if poging > 1:
+            _weer_in_beeld(kleur)
+        print(f"Naderen en grijpen, poging {poging}/{pogingen}.", flush=True)
+        if not naderen(kleur):
+            return False
+        if grijpen_naar_bakje.grijpen_naar_bakje(kleur):
+            return True
+    print(f"Na {poging} keer naderen en grijpen niet in het bakje.", flush=True)
+    return False
+
+
+def _leg_blokje(kleur):
+    """In zoekhouding wachten tot het blokje ligt, met live beeld."""
+    _zoekhouding()
+    robot.vraag(f"Leg het {kleur} blokje 20 tot 50 cm voor hem (recht of schuin) en druk Enter",
+                tussendoor=lambda: robot.toon_live(_teken(robot.zie_blokje(kleur), robot.naderen_instellingen()["stop_lijn"])))
+
+
+def _nog_eens():
+    return robot.vraag("Druk Enter om opnieuw te proberen, of typ stop").strip().lower() != "stop"
+
+
+def testen_grijpen(kleur):
+    goed = totaal = 0
+    while True:
+        _leg_blokje(kleur)
+        gelukt = naderen_en_grijpen(kleur)
+        print(f"Resultaat: {'True (in het bakje)' if gelukt else 'False'}.", flush=True)
+        totaal += 1
+        goed += grijpen.vraag_ja_nee("In het bakje? j/n")
+        print(f"Stand: {goed} van {totaal} keer in het bakje.", flush=True)
+        if robot.BLOKJES_IN_BAKJE >= P.BAKJE_LEEG_NA:
+            robot.vraag(f"Er zitten {robot.BLOKJES_IN_BAKJE} blokjes in het bakje: maak het met de hand leeg en druk Enter")
+            robot.bakje_leeg()
+        if not _nog_eens():
+            return
+
+
 def testen(kleur):
     goed = totaal = 0
     while True:
-        _zoekhouding()
-        robot.vraag(f"Leg het {kleur} blokje 20 tot 50 cm voor hem (recht of schuin) en druk Enter",
-                    tussendoor=lambda: robot.toon_live(_teken(robot.zie_blokje(kleur), robot.naderen_instellingen()["stop_lijn"])))
+        _leg_blokje(kleur)
         gelukt = naderen(kleur)
         print(f"Resultaat: {'True (in het doelvak)' if gelukt else 'False'}.", flush=True)
         totaal += 1
         goed += grijpen.vraag_ja_nee("Ligt het blokje goed om te grijpen? j/n")
         print(f"Stand: {goed} van {totaal} keer goed.", flush=True)
-        if robot.vraag("Druk Enter om opnieuw te proberen, of typ stop").strip().lower() == "stop":
+        if not _nog_eens():
             return
 
 
 def main():
     robot.controleer(robot=True, camera=True)
     try:
-        testen(grijpen.vraag_kleur())
+        while True:
+            keuze = robot.vraag("n = enkel naderen, g = naderen en grijpen: n/g").strip().lower()
+            if keuze in ("n", "g"):
+                break
+            print("  Typ n of g.")
+        {"n": testen, "g": testen_grijpen}[keuze](grijpen.vraag_kleur())
     finally:
         robot.rechtstaan()
 
