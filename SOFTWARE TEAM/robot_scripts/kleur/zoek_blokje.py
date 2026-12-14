@@ -67,14 +67,16 @@ def zone_lijnen(hoogte, inst):
     return boven, boven + int(round((hoogte - boven) * inst["scheiding"]))
 
 
-def vind_vlekken(beeld, grenzen, inst, maskers=None):
-    """[(kleur, x, y, breedte, hoogte, zone)] van elke vlek groot genoeg voor zijn zone, binnen de kijkzone.
-    zone is "ver" (onzeker, een hint) of "dicht" (zeker). Coordinaten gelden voor het hele beeld.
+def beoordeel_vlekken(beeld, grenzen, inst, maskers=None, alles=False):
+    """[(kleur, x, y, breedte, hoogte, zone, fractie, reden)] van de vlekken in beeld; reden None = goedgekeurd.
+    fractie = oppervlak als deel van het hele beeld. Dit is DE plek waar de beslissing valt: vind_vlekken geeft precies de goedgekeurde.
+    Zonder 'alles' komen alleen de goedgekeurde vlekken terug. Met alles=True ook de afgekeurde, met de reden: "te klein", "midden in de
+    verkeerde helft" (ver of dicht) en, voor vlekken boven de kijkzone (die niet doorzocht wordt), "boven de kijkzone".
     Geef een lege dict als 'maskers' mee: die wordt gevuld met {kleur: masker van het hele beeld} (zonder ruisfilter)."""
     hoogte, breedte = beeld.shape[:2]
     boven, scheiding = zone_lijnen(hoogte, inst)
     hsv = cv2.cvtColor(beeld[boven:], cv2.COLOR_BGR2HSV)
-    gevonden = []
+    uit = []
     for kleur, stukken in grenzen.items():
         ruw = {}
         for zone, zone_stukken, erode, dilateer, minimum in (
@@ -83,19 +85,43 @@ def vind_vlekken(beeld, grenzen, inst, maskers=None):
             ruw[zone] = ruw_masker(hsv, zone_stukken)
             omtrekken, _ = cv2.findContours(ruisfilter(ruw[zone], erode, dilateer), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             for omtrek in omtrekken:
-                if cv2.contourArea(omtrek) < minimum * hoogte * breedte:
-                    continue
+                oppervlak = cv2.contourArea(omtrek)
+                fractie = oppervlak / (hoogte * breedte)
                 x, y, b, h = cv2.boundingRect(omtrek)
                 y += boven
-                if (y + h / 2 < scheiding) == (zone == "ver"):
-                    gevonden.append((kleur, x, y, b, h, zone))
+                if oppervlak < minimum * hoogte * breedte:
+                    reden = f"te klein: {fractie * 100:.3f}% van het beeld, {zone} vraagt minstens {minimum * 100:.3f}%"
+                elif (y + h / 2 < scheiding) != (zone == "ver"):
+                    reden = (f"de vlek ligt in de VERRE helft (midden y {y + h / 2:.0f} boven de scheiding y {scheiding}): geen dichte vlek"
+                             if zone == "dicht" else
+                             f"de vlek ligt in de DICHTE helft (midden y {y + h / 2:.0f} onder de scheiding y {scheiding}): geen verre vlek")
+                else:
+                    reden = None
+                if reden is None or alles:
+                    uit.append((kleur, x, y, b, h, zone, fractie, reden))
+        if alles and boven > 0:   # boven de kijkzone wordt normaal niet gekeken: toch laten zien wat daar zit
+            laag = cv2.cvtColor(beeld[:boven], cv2.COLOR_BGR2HSV)
+            omtrekken, _ = cv2.findContours(ruisfilter(ruw_masker(laag, stukken), inst["erode"], inst["dilateer"]), cv2.RETR_EXTERNAL,
+                                            cv2.CHAIN_APPROX_SIMPLE)
+            for omtrek in omtrekken:
+                fractie = cv2.contourArea(omtrek) / (hoogte * breedte)
+                if fractie >= inst["min_dicht"] / 4:
+                    x, y, b, h = cv2.boundingRect(omtrek)
+                    uit.append((kleur, x, y, b, h, "dicht", fractie, f"boven de kijkzone (die begint op y {boven}): wordt niet doorzocht"))
         if maskers is not None:
             samen = numpy.zeros((hoogte, breedte), numpy.uint8)
             samen[boven:] = ruw["dicht"]
             samen[boven:scheiding] = ruw["ver"][:scheiding - boven]
             maskers[kleur] = samen
-    return gevonden
+    return uit
 
+
+def vind_vlekken(beeld, grenzen, inst, maskers=None):
+    """[(kleur, x, y, breedte, hoogte, zone)] van elke vlek groot genoeg voor zijn zone, binnen de kijkzone.
+    zone is "ver" (onzeker, een hint) of "dicht" (zeker). Coordinaten gelden voor het hele beeld.
+    Zie beoordeel_vlekken voor de afgekeurde vlekken en de redenen.
+    Geef een lege dict als 'maskers' mee: die wordt gevuld met {kleur: masker van het hele beeld} (zonder ruisfilter)."""
+    return [v[:6] for v in beoordeel_vlekken(beeld, grenzen, inst, maskers)]
 
 def kies_blokje(vlekken, kleur, hoogte, breedte):
     """Uit de vlekken van vind_vlekken het beste blokje van 'kleur': (gevonden, afstand, richting, grootte).

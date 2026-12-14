@@ -123,6 +123,12 @@ export function createLink() {
     if (characteristic && bytes.length > BLE_PACKET) throw new Error('BLE text commands may contain at most 19 characters.');
     return writeBytes(bytes, value, origin);
   }
+  // A task-queue command ('q...', see Petoi's nested task queue): too long for one packet, so it goes out as several 20-byte BLE packets and ONE newline at the end.
+  function sendQueue(command, origin = '') {
+    const value = String(command).trim();
+    if (!/^q[ -~]*$/.test(value) || value.length > 400) throw new Error('A queue command starts with q and has at most 400 printable characters.');
+    return writeBytes(new TextEncoder().encode(value + '\n'), value, origin);
+  }
   function sendPose(values, origin = '') {
     if (!Array.isArray(values) || !values.length || values.length % 2) throw new Error('Invalid servo pose.');
     const packet = new Uint8Array(values.length + 2); packet[0] = 'I'.charCodeAt(0);
@@ -275,7 +281,7 @@ export function createLink() {
   }
 
   Object.assign(events, {
-    status, connect, disconnect, cleanup, sendCommand, sendPose, uploadSkill, sendSkill, runSkill,
+    status, connect, disconnect, cleanup, sendCommand, sendQueue, sendPose, uploadSkill, sendSkill, runSkill,
     press, stop, setDeveloperMode, runSequence,
     markBusy(value, text) { busy = !!value; setState(text); },
     cancelStream,

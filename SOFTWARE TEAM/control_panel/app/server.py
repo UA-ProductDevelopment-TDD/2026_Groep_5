@@ -25,6 +25,8 @@ import skills
 import camera
 import kleuren
 import zoekzone
+import grijpzone
+import gyro_acties
 from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
 
@@ -868,9 +870,16 @@ def robot_outbox(after: int = 0):
     return {'commands': commands, 'last': last}
 
 
+
+@app.get('/api/robot/klaar')
+def robot_queue():
+    """How far the Robot tab is: sent = last command number a script sent, done = last one written to the robot."""
+    return relay.queue()
+
+
 @app.post('/api/robot/state')
 def robot_state(body: dict):
-    relay.report(body.get('connected'), body.get('transport'))
+    relay.report(body.get('connected'), body.get('transport'), body.get('gyro'))
     return relay.status()
 
 
@@ -883,6 +892,18 @@ def robot_joints_report(body: dict):
 @app.get('/api/robot/joints')
 def robot_joints():
     return relay.joints
+
+
+@app.post('/api/robot/rx')
+def robot_rx_report(body: dict):
+    """The Robot tab passes on every raw piece of text the robot sends back."""
+    return relay.report_rx(body.get('text'))
+
+
+@app.get('/api/robot/rx')
+def robot_rx(after: int = 0):
+    pieces, last = relay.take_rx(after)
+    return {'pieces': pieces, 'last': last}
 
 
 @app.post('/api/main/image')
@@ -958,11 +979,13 @@ def zoek_get():
 
 @app.post('/api/zoek')
 def zoek_set(body: dict):
-    """Set the sliders' values; with move=true the arm goes to the new angle at once (when the robot is connected)."""
+    """Set the sliders' values; with move the arm goes to the new angle at once (when the robot is connected).
+    move = "arm", or "nader_arm" (which slider's angle), or true (= "arm")."""
     values = zoek_live.set(body.get('values'))
     moved = False
-    if body.get('move') and relay.status()['robot_connected']:
-        relay.send(f"i {ARM_JOINT} {values['arm']}")
+    key = 'arm' if body.get('move') is True else body.get('move')
+    if key in ('arm', 'nader_arm') and relay.status()['robot_connected']:
+        relay.send(f"i {ARM_JOINT} {values[key]}")
         moved = True
     return {**values, 'moved': moved}
 
@@ -972,6 +995,50 @@ def zoek_opslaan(body: dict):
     """The Zoekhouding Opslaan button: write ZOEK_ARMHOEK and KIJKZONE into parameters.py."""
     zoek_live.set(body.get('values'))
     return zoek_live.save()
+
+
+grijp_live = grijpzone.Live()
+
+
+@app.get('/api/grijp')
+def grijp_get():
+    """The grab movement the sliders show now (robot.grijp_beweging(), grijp_afstellen.py)."""
+    return grijp_live.get()
+
+
+@app.post('/api/grijp')
+def grijp_set(body: dict):
+    """Set the sliders' values; the script uses them the next time it plays the movement."""
+    return grijp_live.set(body.get('values'))
+
+
+@app.post('/api/grijp/opslaan')
+def grijp_opslaan(body: dict):
+    """The Grijpbeweging Opslaan button: write the values into parameters.py."""
+    grijp_live.set(body.get('values'))
+    return grijp_live.save()
+
+
+gyro_live = gyro_acties.Live()
+
+
+@app.get('/api/gyro')
+def gyro_get():
+    """The gyro state per action the list shows now (robot.gyro_instellingen())."""
+    return gyro_live.get()
+
+
+@app.post('/api/gyro')
+def gyro_set(body: dict):
+    """Set the gyro state per action; scripts use it at their next action."""
+    return gyro_live.set(body.get('values'))
+
+
+@app.post('/api/gyro/opslaan')
+def gyro_opslaan(body: dict):
+    """The Gyro per handeling Opslaan button: write GYRO_PER_ACTIE into parameters.py."""
+    gyro_live.set(body.get('values'))
+    return gyro_live.save()
 
 
 @app.post('/api/camera/connected')

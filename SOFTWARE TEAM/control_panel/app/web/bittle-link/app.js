@@ -2,6 +2,7 @@ import {createLink} from './link.js';
 import {initConsole} from './console.js';
 import {createLocalStore, downloadJson, listFolderPacks, loadFolderPack, pickJson, saveFolderPack} from './pack.js';
 import {initSerialMonitor} from './serial-monitor.js';
+import {initGyroLijst, initGyroStatus} from './gyro.js';
 
 // Standalone Bittle Link: the robot console without the simulator. Buttons and imported skills live in this browser;
 // packs are shared through the repository's saved-motions/ folder.
@@ -60,17 +61,26 @@ $('connect').onclick = () => link.connect($('transport').value).catch(error => t
 $('disconnect').onclick = () => link.disconnect().catch(error => toast(error.message, true));
 $('developerMode').onchange = () => link.setDeveloperMode($('developerMode').checked).catch(error => toast(error.message, true));
 initSerialMonitor($('serialMonitor'), {link});
+initGyroStatus(link);
+initGyroLijst();   // alleen zichtbaar als het paneel-server antwoordt
 
 // Inside the control panel, the Python scripts tab drives the robot through this page's connection: the script queues
 // commands at the panel server, and this page fetches and sends them. Standalone Bittle Link has no such server.
 if (window.parent !== window && window.parent.location.pathname === '/panel') {
   let after = null;
   const report = () => fetch('/api/robot/state', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({connected: link.connected, transport: link.status().transport || null})}).catch(() => {});
+    body: JSON.stringify({connected: link.connected, transport: link.status().transport || null, gyro: !link.developerMode})}).catch(() => {});
   link.addEventListener('state', report);
   // Python scripts read the servo angles (lees_hoeken): pass on each j answer the robot gives.
   link.addEventListener('joints', ({detail}) => fetch('/api/robot/joints', {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({angles: detail.angles})}).catch(() => {}));
+  // The raw reply of the robot too (robot.ruw_antwoord): a script can then show what really comes back, e.g. after "f".
+  // One after the other, in the order received: parallel requests could swap rows of a fast stream (like the f stream).
+  let rxSending = Promise.resolve();
+  link.addEventListener('rx', ({detail}) => {
+    rxSending = rxSending.then(() => fetch('/api/robot/rx', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text: detail.text})})).catch(() => {});
+  });
   setInterval(report, 2000);
   report();
   (async function relay() {
@@ -81,10 +91,17 @@ if (window.parent !== window && window.parent.location.pathname === '/panel') {
         if (after === null) after = box.last;
         else for (const {n, command} of box.commands) {
           after = n;
-          if (link.connected) await link.press(command, 'Python script').catch(error => toast(error.message, true));
+          // "#pose 8 54 9 54 ..." (servo angle pairs): all those servos in ONE binary pose packet, so they move together.
+          // Several "i" commands one after the other move the legs one group after the other.
+          if (link.connected && command.startsWith('#pose ')) await link.sendPose(command.slice(6).trim().split(/\s+/).map(Number), 'Python script').catch(error => toast(error.message, true));
+          // A plain "i" joint command goes straight to the robot: press() also stops the running motion and redraws the state, which makes a swing hakkelig.
+          // A task-queue command (q...): long, so link.sendQueue writes it as several BLE packets and one newline.
+          else if (link.connected && command.startsWith('q')) await Promise.resolve().then(() => link.sendQueue(command, 'Python script')).catch(error => toast(error.message, true));
+          else if (link.connected && /^i[ \d-]+$/.test(command)) await Promise.resolve().then(() => link.sendCommand(command, 'Python script')).catch(error => toast(error.message, true));
+          else if (link.connected) await link.press(command, 'Python script').catch(error => toast(error.message, true));
         }
       } catch {}
-      await new Promise(resolve => setTimeout(resolve, 100));
+      await new Promise(resolve => setTimeout(resolve, 15));   // short, so the angles of a swing arrive evenly instead of in bursts every 100 ms
     }
   })();
 }

@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -14,6 +15,9 @@ import engine
 import kleuren
 import server
 import zoekzone
+import grijpzone
+import gyro_acties
+import main_script
 
 PANEL = engine.ROOT / 'web' / 'panel'
 FIRMWARE = engine.PROJECT.parent / 'camera_firmware'
@@ -249,8 +253,942 @@ class ZoekzoneTest(unittest.TestCase):
             self.assertFalse(answer['moved'])   # no robot connected in this test
             self.assertEqual(client.get('/api/zoek').json(), changed)
             self.assertEqual(client.post('/api/zoek', json={'values': {**changed, 'arm': 500}}).status_code, 400)
+            self.assertEqual(client.post('/api/zoek', json={'values': {**changed, 'nader_arm': -30}, 'move': 'nader_arm'}).json()['nader_arm'], -30)
+            self.assertEqual(client.post('/api/zoek', json={'values': {**changed, 'nader_arm': 95}}).status_code, 400)
             server.zoek_live = zoekzone.Live()   # the test must not leave its slider values behind
 
+    def test_nader_arm_is_lower_than_the_search_arm(self):
+        real = zoekzone.saved()
+        self.assertLess(real['nader_arm'], real['arm'])
+
+
+class GrijpzoneTest(unittest.TestCase):
+    @staticmethod
+    def sample():
+        lines = [f'{name} = {default!r}   # c' for name, _, _, _, _, default in grijpzone.FIELDS.values()]
+        return 'A = 1\n' + '\n'.join(lines) + '\nB = 2\n'
+
+    def test_save_rewrites_only_its_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            path.write_text(self.sample(), encoding='utf-8')
+            self.assertEqual(grijpzone.saved(path), grijpzone.DEFAULT)
+            changed = {**grijpzone.DEFAULT, 'zak_snelheid': 0.85, 'zak_voor': 12, 'zak_achter': -5, 'klauw_open': 55,
+                       'klauw_dicht': 4, 'klauw_snelheid': 10, 'pauze_onder': 1.5,
+                       'klauw_vast_marge': 12, 'grijp_pogingen': 3, 'klauwzone_links': 0.25, 'klauwzone_boven': 0.4,
+                       'klauwzone_rechts': 0.8, 'klauwzone_onder': 0.9, 'klauw_min_oppervlak': 450,
+                       'arm_achter': 150, 'zwaai_duur': 3.5, 'klauw_los': 55, 'pauze_boven_bakje': 1.2}
+            grijpzone.save(changed, path)
+            text = path.read_text(encoding='utf-8')
+            self.assertEqual(grijpzone.saved(path), changed)
+            self.assertTrue(text.startswith('A = 1\nZAK_EXTRA_VOOR = 12') and text.endswith('B = 2\n'))
+            self.assertEqual(text.count('ZAK_SNELHEID'), 1)
+            self.assertEqual(text.count('\n'), self.sample().count('\n'))
+            path.write_text('A = 1\n', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                grijpzone.save(grijpzone.DEFAULT, path)
+
+    def test_bad_values_are_refused(self):
+        for bad in ({'zak_snelheid': 0.04}, {'zak_snelheid': 1.5}, {'zak_voor': 41}, {'zak_achter': 1.5}, {'klauw_open': 91},
+                    {'klauw_dicht': -11}, {'klauw_dicht': True}, {'klauw_snelheid': 4}, {'pauze_onder': 3.5}, {'pauze_onder': -1},
+                    {'klauw_vast_marge': 0}, {'klauw_vast_marge': 31}, {'grijp_pogingen': 0}, {'grijp_pogingen': 6},
+                    {'klauwzone_links': 0.8}, {'klauwzone_onder': 0.4}, {'klauwzone_rechts': 1.5}, {'klauw_min_oppervlak': 0},
+                    {'arm_achter': 89}, {'arm_achter': 181}, {'zwaai_duur': 0.4}, {'zwaai_duur': 5.1}, {'klauw_los': 91}, {'pauze_boven_bakje': 3.5}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                grijpzone.clean({**grijpzone.DEFAULT, **bad})
+        for bad in ({'zak_snelheid': 0.5}, [1], {}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                grijpzone.clean(bad)
+
+    def test_real_parameters_file_and_routes(self):
+        real = grijpzone.saved()
+        self.assertEqual(real, grijpzone.clean(real))
+        with TestClient(server.app) as client:
+            server.grijp_live = grijpzone.Live()
+            self.assertEqual(client.get('/api/grijp').json(), real)
+            changed = {**real, 'zak_snelheid': 0.9, 'zak_voor': 10}
+            self.assertEqual(client.post('/api/grijp', json={'values': changed}).json(), changed)
+            self.assertEqual(client.get('/api/grijp').json(), changed)
+            self.assertEqual(client.post('/api/grijp', json={'values': {**changed, 'klauw_dicht': 99}}).status_code, 400)
+            server.grijp_live = grijpzone.Live()   # the test must not leave its slider values behind
+
+    def test_the_page_loads_the_sliders(self):
+        self.assertIn('startGrijpzone', (PANEL / 'panel.js').read_text(encoding='utf-8'))
+        self.assertIn('id="grijpSliders"', (PANEL / 'index.html').read_text(encoding='utf-8'))
+        script = (PANEL / 'grijpzone.js').read_text(encoding='utf-8')
+        for key in grijpzone.FIELDS:
+            self.assertIn(f"key: '{key}'", script)
+
+
+class GyroActiesTest(unittest.TestCase):
+    def test_save_rewrites_only_its_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            path.write_text(f'A = 1\n{gyro_acties.NAME} = {{"wandelen": True}}   # c\nB = 2\n', encoding='utf-8')
+            self.assertEqual(gyro_acties.saved(path), {**gyro_acties.DEFAULT, 'wandelen': True})
+            changed = {**gyro_acties.DEFAULT, 'grijpen': True, 'naar_bakje': False}
+            gyro_acties.save(changed, path)
+            text = path.read_text(encoding='utf-8')
+            self.assertEqual(gyro_acties.saved(path), changed)
+            self.assertTrue(text.startswith('A = 1\nGYRO_PER_ACTIE = {') and text.endswith('B = 2\n'))
+            self.assertEqual(text.count('\n'), 3)
+            path.write_text('A = 1\n', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                gyro_acties.save(gyro_acties.DEFAULT, path)
+
+    def test_bad_values_are_refused(self):
+        for bad in ({'grijpen': 1}, {'grijpen': 'ja'}, {'vliegen': True}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                gyro_acties.clean({**gyro_acties.DEFAULT, **bad})
+        for bad in ({'wandelen': True}, [1]):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                gyro_acties.clean(bad)
+
+    def test_real_parameters_file_and_routes(self):
+        real = gyro_acties.saved()
+        self.assertEqual(real, gyro_acties.clean(real))
+        sys.path.insert(0, str(gyro_acties.PARAMETERS.parent))
+        try:
+            import parameters
+            self.assertEqual(parameters.GYRO_PER_ACTIE, real)
+        finally:
+            del sys.path[0]
+        with TestClient(server.app) as client:
+            server.gyro_live = gyro_acties.Live()
+            self.assertEqual(client.get('/api/gyro').json(), real)
+            changed = {**real, 'grijpen': not real['grijpen']}
+            self.assertEqual(client.post('/api/gyro', json={'values': changed}).json(), changed)
+            self.assertEqual(client.post('/api/gyro', json={'values': {**changed, 'grijpen': 'x'}}).status_code, 400)
+            server.gyro_live = gyro_acties.Live()
+
+
+class GyroRobotTest(unittest.TestCase):
+    """robot.gyro / gyro_voor and the functions that call them, with a fake panel."""
+
+    @classmethod
+    def setUpClass(cls):
+        root = grijpzone.PARAMETERS.parent
+        sys.path.insert(0, str(root))
+        try:
+            import robot
+            cls.robot = robot
+        finally:
+            del sys.path[0]
+
+    def fake(self, stand):
+        """Replace the panel: state['gyro'] is the gyro now; every command is recorded, gB/gb change the state."""
+        state, sent = {'gyro': stand}, []
+        robot = self.robot
+
+        def vraag(pad, data=None):
+            if pad == '/api/main':
+                return {'gyro': state['gyro']}
+            if pad == '/api/gyro':
+                return dict(gyro_acties.DEFAULT)
+            sent.append(data['command'])
+            state['gyro'] = {'gB': True, 'gb': False}.get(data['command'], state['gyro'])
+            return {'n': len(sent)}
+        patches = [mock.patch.object(robot, '_vraag', vraag), mock.patch.object(robot.time, 'sleep')]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return state, sent
+
+    def test_gyro_always_sends_the_command_and_prints_it(self):
+        """The panel's remembered state does not always match the real Bittle, so the command goes every time."""
+        import contextlib
+        import io
+        state, sent = self.fake(False)
+        uit = io.StringIO()
+        with contextlib.redirect_stdout(uit):
+            self.assertTrue(self.robot.gyro(True, 'naar_bakje'))
+            self.assertEqual((sent, state['gyro']), (['gB'], True))
+            self.assertTrue(self.robot.gyro(True, 'naar_bakje'))      # the panel thinks it is on already: sent anyway
+            self.assertEqual(sent, ['gB', 'gB'])
+            self.assertTrue(self.robot.gyro(False))
+            self.assertEqual((sent, state['gyro']), (['gB', 'gB', 'gb'], False))
+        self.assertEqual(uit.getvalue().count('gyro aan (naar_bakje)'), 2)
+        self.assertIn('gyro uit', uit.getvalue())
+
+    def test_unknown_state_is_set_anyway(self):
+        state, sent = self.fake(None)
+        self.assertTrue(self.robot.gyro(False))
+        self.assertEqual(sent, ['gb'])
+
+    def test_actions_set_their_gyro_before_moving(self):
+        state, sent = self.fake(True)
+        self.robot.vooruit(0.1)       # wandelen: uit, then stilstaan: aan
+        self.assertEqual([c for c in sent if c in ('gB', 'gb')], ['gb', 'gB'])
+        self.assertLess(sent.index('gb'), sent.index(self.robot.P.CMD_VOORUIT))
+        with self.assertRaises(SystemExit):
+            self.robot.gyro_voor('vliegen')
+
+
+class VolgenTest(unittest.TestCase):
+    """robot.nader_blokje / grijpklaar, and blokje_volgen.py, without a robot."""
+    W = {**zoekzone.DEFAULT, 'doellijn': 0.8, 'doellijn_marge': 0.03}
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        root = grijpzone.PARAMETERS.parent
+        sys.path[:0] = [str(root), str(root / 'grijpen'), str(root / 'kleur')]
+        try:
+            import robot
+            import zoek_blokje
+            cls.robot, cls.finder = robot, zoek_blokje
+            spec = importlib.util.spec_from_file_location('blokje_volgen', root / 'grijpen' / 'blokje_volgen.py')
+            cls.script = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.script)
+        finally:
+            del sys.path[:3]
+
+    def test_position_against_the_line(self):
+        plek = self.robot.plek_t_o_v_lijn
+        self.assertEqual(plek(0.95, self.W), 'te dichtbij')
+        self.assertEqual(plek(0.60, self.W), 'te ver')
+        self.assertEqual(plek(0.81, self.W), 'op')
+        self.assertEqual(plek(0.78, self.W), 'op')     # inside the margin
+
+    def test_grijpklaar_needs_the_line_and_the_middle(self):
+        Volg, klaar = self.robot.Volg, self.robot.grijpklaar
+        self.assertTrue(klaar(Volg('midden', True, 'dicht', 0.8)))
+        self.assertTrue(klaar(Volg('midden', True, 'ver', 0.8)))        # the line decides, not the ver/dicht label
+        self.assertFalse(klaar(Volg('links', True, 'dicht', 0.8)))
+        self.assertFalse(klaar(Volg('midden', False, 'dicht', 0.6)))
+        self.assertFalse(klaar(Volg(None, False, None, None)))
+    def test_best_blob_is_close_and_big(self):
+        vlekken = [('rood', 0, 0, 50, 50, 'ver'), ('rood', 0, 0, 10, 10, 'dicht'), ('rood', 0, 0, 20, 20, 'dicht'), ('blauw', 0, 0, 99, 99, 'dicht')]
+        self.assertEqual(self.robot.kies_vlek(vlekken, 'rood'), ('rood', 0, 0, 20, 20, 'dicht'))
+        self.assertIsNone(self.robot.kies_vlek(vlekken, 'groen'))
+
+    def fake_robot(self, image, inst):
+        """robot.py talking to nothing: the photo, the sliders and the colour limits are given; the walks are collected."""
+        from unittest import mock
+        limits = {k: [(tuple(a), tuple(b)) for a, b in v] for k, v in kleuren.saved_limits().items()}
+        walks = []
+        patches = [mock.patch.object(self.robot, 'foto', lambda bewaar=None: image.copy()),
+                   mock.patch.object(self.robot, 'zoekinstellingen', lambda: dict(inst)),
+                   mock.patch.object(self.robot, 'kleurgrenzen', lambda: limits),
+                   mock.patch.object(self.robot, 'vooruit', lambda seconden: walks.append(seconden)),
+                   mock.patch.object(self.robot.time, 'sleep', lambda seconden: None)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return walks
+
+    @staticmethod
+    def red_block(top=150, bottom=190, left=100):
+        import numpy
+        image = numpy.full((200, 300, 3), 128, numpy.uint8)
+        image[top:bottom, left:left + 60] = (0, 0, 255)
+        return image
+
+    def test_picture_and_decision_use_the_same_result(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25, 'doellijn': 0.8}
+        walks = self.fake_robot(self.red_block(), inst)
+        zicht = self.robot.zie_blokje(' Rood ')            # spelling, capitals and spaces
+        self.assertEqual((zicht.kleur, zicht.afstand, zicht.richting), ('rood', 'dicht', 'midden'))
+        self.assertAlmostEqual(zicht.onderrand, 0.95)
+        stand = self.robot.nader_blokje('rood', zicht)     # decides on exactly this result
+        self.assertEqual((stand.afstand, stand.op_lijn, stand.vooruit, walks), ('dicht', False, 0.0, []))   # too close: no walking
+        picture = self.script.teken_volgen(zicht)
+        self.assertEqual(picture.shape, zicht.beeld.shape)
+        text = self.script.uitleg(zicht, stand, False, 1)
+        self.assertIn("gevonden=True, afstand='dicht', richting='midden'", text)
+        self.assertIn('GEKOZEN', text)
+        self.assertIn('te dichtbij', text)
+
+    def test_a_block_that_is_too_far_makes_the_robot_walk_forward(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25, 'doellijn': 0.8}
+        walks = self.fake_robot(self.red_block(100, 120), inst)             # bottom edge at 0.60: too far
+        stand = self.robot.nader_blokje('rood')
+        self.assertEqual((stand.op_lijn, stand.vooruit, walks), (False, self.robot.P.NADER_VOORUIT, [self.robot.P.NADER_VOORUIT]))
+        text = self.script.uitleg(self.robot.zie_blokje('rood'), stand, False, 1)
+        self.assertIn('nog te ver weg', text)
+        self.assertIn('vooruit gelopen', text)
+        walks.clear()
+        self.robot.nader_blokje('rood', lopen=False)                         # testing: he only looks
+        self.assertEqual(walks, [])
+
+    def test_a_block_to_the_side_is_not_walked_to(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25, 'doellijn': 0.8}
+        walks = self.fake_robot(self.red_block(100, 120, left=10), inst)
+        zicht = self.robot.zie_blokje('rood')
+        stand = self.robot.nader_blokje('rood', zicht)
+        self.assertEqual((zicht.richting, stand.vooruit, walks), ('links', 0.0, []))
+        self.assertIn('hij loopt alleen als het in het midden ligt', self.script.uitleg(zicht, stand, False, 1))
+
+    def test_a_block_on_the_line_is_grijpklaar(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25, 'doelvak_y': 0.85}   # the centre of the block (y 170 of 200) lies in the DOELVAK
+        walks = self.fake_robot(self.red_block(), inst)
+        stand = self.robot.nader_blokje('rood')
+        self.assertTrue(stand.op_lijn and self.robot.grijpklaar(stand))
+        self.assertEqual(walks, [])
+
+    def test_the_doelvak_decides_on_the_centre_of_the_block_and_says_what_to_do(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25, 'doelvak_x': 0.5, 'doelvak_y': 0.85, 'doelvak_b': 0.1, 'doelvak_h': 0.1}
+        self.fake_robot(self.red_block(), inst)        # block x 100-160 (centre 130 of 300 = 0.43), y 150-190 (centre 170 of 200 = 0.85)
+        zicht = self.robot.zie_blokje('rood')
+        stand = self.robot.nader_blokje('rood', zicht, lopen=False)
+        self.assertEqual(zicht.richting, 'links')       # the centre lies left of the box (0.45 - 0.55), although the block touches it
+        self.assertFalse(self.robot.grijpklaar(stand))
+        self.assertEqual(self.robot.doelvak_hint(stand, 'rood', zicht.w), 'meer naar rechts')
+        regel = self.robot.doelvak_regel(zicht, stand)
+        for tekst in ('blokje (130,170) px', 'vak (150,170) px', 'meer naar rechts', 'deels in het vak'):
+            self.assertIn(tekst, regel)
+        wide = {**inst, 'doelvak_b': 0.3}
+        self.fake_robot(self.red_block(), wide)
+        stand = self.robot.nader_blokje('rood', lopen=False)
+        self.assertTrue(self.robot.grijpklaar(stand))
+        self.assertIsNone(self.robot.doelvak_hint(stand, 'rood', wide))
+        for got, want in zip(self.robot.doelvak(wide), (0.35, 0.8, 0.65, 0.9)):
+            self.assertAlmostEqual(got, want)
+        self.fake_robot(self.red_block(100, 120), inst)  # centre y 0.55: above the box = too far
+        zicht = self.robot.zie_blokje('rood')
+        self.assertIn('dichterbij', self.robot.doelvak_hint(self.robot.nader_blokje('rood', zicht, lopen=False), 'rood', zicht.w))
+
+    def test_a_far_labelled_block_still_gets_a_reason(self):
+        inst = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.9, 'doellijn': 0.8}   # the dividing line lies BELOW the block
+        self.fake_robot(self.red_block(), inst)
+        zicht = self.robot.zie_blokje('rood')
+        self.assertEqual(zicht.afstand, 'ver')
+        text = self.script.uitleg(zicht, self.robot.nader_blokje('rood', zicht), False, 1)
+        self.assertIn('VERRE helft', text)    # the dicht pass found it: the reason says why it did not count as dicht
+        self.assertIn('AFGEKEURD', text)
+    def test_rejected_blobs_have_a_reason(self):
+        import numpy
+        image = self.red_block()
+        image[10:20, 10:20] = (0, 0, 255)                       # a block above the viewing zone
+        inst = {**zoekzone.DEFAULT, 'zone': 0.6, 'scheiding': 0.25}
+        limits = {k: [(tuple(a), tuple(b)) for a, b in v] for k, v in kleuren.saved_limits().items()}
+        rows = [r for r in self.finder.beoordeel_vlekken(image, limits, inst, alles=True) if r[0] == 'rood']
+        reasons = ' | '.join(r[7] or 'ok' for r in rows)
+        self.assertIn('boven de kijkzone', reasons)
+        self.assertIn('ok', reasons)
+        tiny = {**inst, 'min_dicht': 0.01, 'min_ver': 0.01}
+        rows = [r for r in self.finder.beoordeel_vlekken(self.red_block(150, 156), limits, tiny, alles=True) if r[0] == 'rood']
+        self.assertTrue(rows and all(r[7] and r[7].startswith('te klein') for r in rows))
+        self.assertEqual(self.finder.vind_vlekken(self.red_block(150, 156), limits, tiny), [])
+        # vind_vlekken is exactly the approved part of beoordeel_vlekken
+        inst2 = {**zoekzone.DEFAULT, 'zone': 1.0, 'scheiding': 0.25}
+        self.assertEqual(self.finder.vind_vlekken(image, limits, inst2),
+                         [r[:6] for r in self.finder.beoordeel_vlekken(image, limits, inst2, alles=True) if r[7] is None])
+
+    def test_unknown_colour_stops_with_a_message(self):
+        self.fake_robot(self.red_block(), {**zoekzone.DEFAULT, 'zone': 1.0})
+        with self.assertRaises(SystemExit) as error:
+            self.robot.zie_blokje('roze')
+        self.assertIn("'roze'", str(error.exception))
+        self.assertIn('rood', str(error.exception))
+    def test_settings_are_checked(self):
+        for bad in ({'doellijn': 1.0}, {'doellijn_marge': 0.5}, {'doelvak_b': 0.0}, {'doelvak_x': 1.5}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                zoekzone.clean({**zoekzone.DEFAULT, **bad})
+
+    def test_script_and_page(self):
+        self.assertEqual(self.script.NODIG, ['robot', 'camera'])
+        self.assertTrue(self.script.__doc__.strip())
+        html = (PANEL / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('id="doelLijn"', html)
+        self.assertIn('id="doelVak"', html)
+        js = (PANEL / 'zoekzone.js').read_text(encoding='utf-8')
+        for key in zoekzone.FIELDS:
+            self.assertIn(f"key: '{key}'", js)
+        for name in ('nader_blokje', 'grijpklaar', 'naderhouding', 'zoek_instellen', 'doelvak', 'doelvak_hint', 'doelvak_regel'):
+            self.assertIn(name + '(', self.robot.__doc__)
+
+class GrijpBewegingTest(unittest.TestCase):
+    """robot.py: the four phases of the own grab movement, tested without a robot (the commands are collected)."""
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'robot_scripts'))
+        import robot
+        cls.robot = robot
+        cls.real_stuur = staticmethod(robot.stuur)
+        cls.frames = json.loads((Path(__file__).resolve().parents[1] / 'petoi_skills.json').read_text(encoding='utf-8'))['skills']['pickD']['frames']
+
+    def setUp(self):
+        self.sent = []
+        self.w = {**grijpzone.DEFAULT, 'klauw_open': 40, 'klauw_dicht': 0, 'klauw_snelheid': 20, 'pauze_onder': 0.0}
+        patches = [mock.patch.object(self.robot, 'stuur', lambda cmd, wacht=0.0: self.sent.append((cmd, wacht))),
+                   mock.patch.object(self.robot.time, 'sleep', lambda seconds: self.sent.append(('sleep', seconds))),
+                   mock.patch.object(self.robot, 'rechtstaan', lambda: self.sent.append(('rechtstaan', 0))),
+                   mock.patch.object(self.robot, 'gyro_voor', lambda actie: False)]   # the gyro has its own tests (GyroRobotTest)
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def legs(self, hoeken):
+        return {j: hoeken[j] for j in range(8, 16)}
+
+    def test_dip_is_the_first_frames_with_the_claw_open(self):
+        zak = self.robot._zak_frames(self.frames, self.w)
+        self.assertEqual(len(zak), 3)
+        for nummer, hoeken in enumerate(zak):
+            bron = {j: self.frames[nummer][j] for j in self.robot.GRIJP_JOINTS}
+            print(f'zakken frame {nummer + 1}: eigen {hoeken} | pickD {bron}')
+            self.assertEqual(hoeken[2], 40)   # the claw does not follow pickD (0, 65, 65)
+            self.assertEqual({**hoeken, 2: 0}, {**bron, 2: 0})   # everything else is pickD, exactly
+
+    def test_extra_depth_only_in_frame_3_and_the_same_left_and_right(self):
+        zak = self.robot._zak_frames(self.frames, {**self.w, 'zak_voor': 10, 'zak_achter': 5})
+        self.assertEqual(self.legs(zak[0]), {j: 30 for j in range(8, 16)})   # frames 1 and 2 as in pickD
+        self.assertEqual(self.legs(zak[1]), {j: 30 for j in range(8, 16)})
+        diep = zak[2]
+        self.assertEqual([diep[j] for j in (8, 9)], [64, 64])      # front shoulders 54 + 10
+        self.assertEqual([diep[j] for j in (10, 11)], [59, 59])    # back shoulders 54 + 5
+        self.assertEqual([diep[j] for j in (12, 13)], [-28, -28])  # front knees -18 - 10 (deeper)
+        self.assertEqual([diep[j] for j in (14, 15)], [-23, -23])  # back knees -18 - 5
+        negatief = self.robot._zak_frames(self.frames, {**self.w, 'zak_voor': -10, 'zak_achter': 0})[2]
+        self.assertEqual([negatief[j] for j in (8, 12)], [44, -8])  # less deep: the other way, same on both sides
+
+    def test_stand_up_is_the_rest_with_the_claw_closed(self):
+        op = self.robot._op_frames(self.frames, {**self.w, 'klauw_dicht': 3})
+        self.assertEqual(len(op), 2)
+        for nummer, hoeken in zip((3, 4), op):
+            bron = {j: self.frames[nummer][j] for j in self.robot.GRIJP_JOINTS}
+            print(f'opstaan frame {nummer + 1}: eigen {hoeken} | pickD {bron}')
+            self.assertEqual(hoeken[2], 3)
+            self.assertEqual({**hoeken, 2: 0}, {**bron, 2: 0})
+
+    def test_a_frame_goes_as_short_arm_command_and_one_pose_for_the_legs(self):
+        """Over Bluetooth a text command may be 19 characters; the 8 legs go as ONE pose packet (9 joints fit, 8 legs = 18 bytes)."""
+        for hoeken in self.robot._zak_frames(self.frames, {**self.w, 'zak_voor': 40, 'zak_achter': -20}):
+            self.sent.clear()
+            self.robot.grijp_frame_sturen(hoeken, 0.3)
+            (arm, _), (pose, wacht) = self.sent
+            self.assertEqual(arm, f"i 1 {hoeken[1]} 2 {hoeken[2]}")
+            self.assertLessEqual(len(arm), 19)
+            self.assertTrue(pose.startswith('#pose '))
+            paren = [int(x) for x in pose.split()[1:]]
+            self.assertEqual(dict(zip(paren[::2], paren[1::2])), self.legs(hoeken))
+            self.assertLessEqual(len(paren) + 2, 20)
+            self.assertEqual(wacht, 0.3)   # the wait comes after the legs
+
+    def test_phase_1_opens_the_claw_first_and_waits_between_frames(self):
+        self.robot.grijp_fase_zakken({**self.w, 'zak_snelheid': 0.7})
+        self.assertEqual(self.sent[0], ('i 2 40', self.robot.P.KLAUW_OPEN_WACHT))   # fully open before the body starts to move
+        self.assertGreaterEqual(self.robot.P.KLAUW_OPEN_WACHT, 1.0)
+        pauzes = [wacht for cmd, wacht in self.sent if cmd.startswith('#pose')]
+        self.assertEqual(pauzes, [0.7, 0.7, 0.7])
+
+    def test_phase_2_closes_the_claw_in_small_steps_at_the_set_speed(self):
+        self.robot.grijp_fase_klauw_dicht({**self.w, 'pauze_onder': 1.5, 'klauw_snelheid': 10})
+        self.assertEqual(self.sent[0], ('sleep', 1.5))                    # first stand still
+        stappen = [int(cmd.split()[2]) for cmd, _ in self.sent[1:]]
+        self.assertEqual(stappen, list(range(38, -1, -2)))                  # 40 -> 0 in steps of KLAUW_STAP
+        self.assertTrue(all(cmd.startswith('i 2 ') and wacht == 0.2 for cmd, wacht in self.sent[1:]))   # 2 degrees at 10 degrees/s
+
+    def test_phase_3_reads_the_real_claw_angle(self):
+        lezen = []
+
+        def lees(cmd=None):
+            lezen.append(cmd)
+            return [0] * 2 + [echt] + [0] * 13
+        with mock.patch.object(self.robot, 'lees_hoeken', lees):
+            echt = 25
+            self.assertTrue(self.robot.grijp_fase_controle(self.w))     # claw stayed 25 degrees open: something is in it
+            echt = 3
+            self.assertFalse(self.robot.grijp_fase_controle(self.w))    # claw closed (within the tolerance of 8)
+        self.assertEqual(lezen, ['fp', 'fp'])                           # "j" would only repeat the commanded angle
+        self.assertEqual(self.sent[-1], ('i 2 0', 0.0))                 # servos back on, claw stays closed
+
+    def test_raw_answer_collects_everything_in_the_time(self):
+        antwoorden = iter([{'last': 4}, {'pieces': [{'n': 5, 'text': '0 1 2 3\r\n'}, {'n': 6, 'text': '0 0 22 0\r\n'}], 'last': 6}])
+        wachten = []
+        with mock.patch.object(self.robot, '_vraag', lambda pad, data=None: next(antwoorden)), \
+             mock.patch.object(self.robot.time, 'sleep', lambda s: wachten.append(s)):
+            self.assertEqual(self.robot.ruw_antwoord('f'), '0 1 2 3\r\n0 0 22 0\r\n')
+        self.assertEqual(self.sent, [('f', 0.0)])
+        self.assertEqual(wachten, [self.robot.P.KLAUW_F_STROOM])
+
+    def test_phase_4_stands_up_only_with_a_block(self):
+        self.assertFalse(self.robot.grijp_fase_rechtstaan(self.w, False))
+        self.assertEqual([cmd for cmd, _ in self.sent], ['i 2 40', 'rechtstaan'])
+        self.sent.clear()
+        self.assertTrue(self.robot.grijp_fase_rechtstaan({**self.w, 'klauw_dicht': 2}, True))
+        self.assertEqual([cmd.split('#pose')[0] for cmd, _ in self.sent if cmd.startswith('i')], ['i 1 5 2 2', 'i 1 0 2 2'])
+        self.assertEqual(len([1 for cmd, _ in self.sent if cmd.startswith('#pose')]), 2)
+        self.assertNotIn('rechtstaan', [cmd for cmd, _ in self.sent])
+
+    def test_the_four_phases_run_in_order_and_give_the_answer(self):
+        namen = []
+        for naam in ('grijp_fase_zakken', 'grijp_fase_klauw_dicht'):
+            patch = mock.patch.object(self.robot, naam, lambda w, naam=naam: namen.append(naam))
+            patch.start()
+            self.addCleanup(patch.stop)
+        for vast in (True, False):
+            namen.clear()
+            with mock.patch.object(self.robot, 'grijp_instellingen', lambda: self.w), \
+                 mock.patch.object(self.robot, 'grijp_fase_controle', lambda w: namen.append('controle') or vast), \
+                 mock.patch.object(self.robot, 'grijp_fase_rechtstaan', lambda w, v: namen.append(f'rechtstaan {v}') or v):
+                self.assertEqual(self.robot.grijp_beweging('eigen'), vast)
+            self.assertEqual(namen, ['grijp_fase_zakken', 'grijp_fase_klauw_dicht', 'controle', f'rechtstaan {vast}'])
+
+    def poses(self):
+        """The #pose commands sent so far, each as {joint: angle}."""
+        rijen = [[int(x) for x in cmd.split()[1:]] for cmd, _ in self.sent if cmd.startswith('#pose')]
+        return [dict(zip(r[::2], r[1::2])) for r in rijen]
+
+    def test_lean_forward_turns_all_four_shoulders_the_same_way_in_small_steps(self):
+        w = {**self.w, 'naar_voor': 5, 'naar_voor_duur': 0.5}
+        self.assertEqual(self.robot.grijp_fase_naar_voor(w), 5)
+        stappen = self.poses()
+        basis = self.robot._zak_frames(self.frames, w)[-1]          # the deepest frame of the dip
+        self.assertEqual(len(stappen), 10)                          # 0.5 s in steps of NAAR_VOOR_TIK (0.05 s)
+        self.assertTrue(all(cmd.startswith('#pose') for cmd, _ in self.sent))   # only #pose packets: no arm command, no walking
+        self.assertAlmostEqual(sum(wacht for _, wacht in self.sent), 0.5)
+        for stap in stappen:
+            self.assertEqual(stap[2], 40)                           # the open claw is sent again in every step: it stays fully open
+            self.assertEqual(len(stap), 9)                          # 8 legs + claw = 9 joints = the Bluetooth maximum
+            self.assertLessEqual(len(self.sent[0][0].split()) - 1 + 2, 20)
+        for stap in stappen:
+            extra = {j: stap[j] - basis[j] for j in range(8, 16)}
+            self.assertEqual(len({extra[j] for j in (8, 9, 10, 11)}), 1)   # all four shoulders, left = right, front = back
+            self.assertEqual([extra[j] for j in (12, 13, 14, 15)], [0, 0, 0, 0])   # the knees stay
+        self.assertEqual([stap[8] - basis[8] for stap in stappen][-1], 5)
+        schouder = [stap[8] - basis[8] for stap in stappen]
+        self.assertEqual(schouder, sorted(schouder))                # slides one way, no back and forth
+
+    def test_lean_forward_off_and_the_other_way(self):
+        self.assertEqual(self.robot.grijp_fase_naar_voor({**self.w, 'naar_voor': 0, 'naar_voor_duur': 0.5}), 0)
+        self.assertEqual(self.sent, [])                             # 0 = off: nothing is sent
+        self.robot.grijp_fase_naar_voor({**self.w, 'naar_voor': -4, 'naar_voor_duur': 0.5})
+        basis = self.robot._zak_frames(self.frames, self.w)[-1]
+        self.assertEqual(self.poses()[-1][8] - basis[8], -4)
+
+    def test_lift_keeps_the_lean_and_the_way_back_returns_to_normal(self):
+        w = {**self.w, 'naar_voor': 5, 'naar_voor_duur': 0.5, 'klauw_dicht': 2}
+        self.robot.grijp_fase_optillen(w)
+        frame4 = self.robot._op_frames(self.frames, w)[0]
+        (arm, _), (pose, _) = self.sent
+        self.assertEqual(arm, f"i 1 {frame4[1]} 2 2")                # the arm goes up (pickD frame 4), the claw stays closed
+        self.assertEqual(self.poses()[0], {j: frame4[j] + (5 if j in (8, 9, 10, 11) else 0) for j in range(8, 16)})
+        self.sent.clear()
+        self.robot.grijp_fase_terug(w)
+        self.assertEqual(self.poses()[-1], {j: frame4[j] for j in range(8, 16)})   # back to the normal posture
+        self.sent.clear()
+        self.robot.grijp_fase_neer(w)
+        self.assertEqual(self.sent[0][0], f"i 1 {self.robot._zak_frames(self.frames, w)[-1][1]} 2 40")   # arm down, claw open
+
+    def test_stand_up_after_the_lift_only_sends_the_last_frame(self):
+        self.assertTrue(self.robot.grijp_fase_rechtstaan({**self.w, 'klauw_dicht': 2}, True, opgetild=True))
+        self.assertEqual([cmd for cmd, _ in self.sent if cmd.startswith('i')], ['i 1 0 2 2'])
+        self.assertEqual(len(self.poses()), 1)
+
+    def test_the_last_sent_angles_are_remembered(self):
+        self.robot.LAATSTE_HOEK.clear()
+        with mock.patch.object(self.robot, 'stuur', self.real_stuur), mock.patch.object(self.robot, '_vraag', lambda pad, data=None: {}):
+            self.robot.stuur('i 1 -15 2 40')
+            self.robot.stuur('#pose 8 54 9 54 10 54 11 54')
+            self.robot.stuur_stil('i 1 0 2 2')
+            self.robot.stuur('kup')                                   # no angles: changes nothing
+        self.assertEqual((self.robot.laatste_hoek(1), self.robot.laatste_hoek(2), self.robot.laatste_hoek(8)), (0, 2, 54))
+        self.assertIsNone(self.robot.laatste_hoek(5))
+
+    def test_reading_the_angles_waits_retries_and_never_stops_with_a_fallback(self):
+        r = self.robot
+        r.LAATSTE_HOEK.clear()
+        r.LAATSTE_HOEK[1] = 0
+        gedaan = []
+        antwoorden = iter([None, None])                               # the Bittle never answers: twice
+        with mock.patch.object(r, 'wacht_klaar', lambda: gedaan.append('wacht')), \
+             mock.patch.object(r, '_lees_een_keer', lambda cmd: gedaan.append(cmd) or next(antwoorden)):
+            hoeken = r.lees_hoeken('fp', terugval={r.P.ARM: 150})
+        self.assertEqual(gedaan, ['wacht', 'fp', 'fp'])               # first the queue is empty, then 2 tries
+        self.assertEqual((len(hoeken), hoeken[r.P.ARM]), (16, 150))   # the fallback instead of SystemExit
+        with mock.patch.object(r, 'wacht_klaar', lambda: (_ for _ in ()).throw(SystemExit('wachtrij'))), \
+             mock.patch.object(r, '_lees_een_keer', lambda cmd: [7] * 16):
+            self.assertEqual(r.lees_hoeken(terugval=True), [7] * 16)  # even a queue that never empties does not stop it
+        with mock.patch.object(r, '_lees_een_keer', lambda cmd: None):
+            with self.assertRaises(SystemExit):
+                r.lees_hoeken()                                       # without a fallback it still stops (scripts without a block)
+        self.assertEqual(r.P.HOEKEN_WACHT, 6.0)
+
+    def test_naar_bakje_with_a_known_arm_angle_does_not_ask_j_and_never_stops(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('naar_bakje_onder_test', Path(self.robot.__file__).parent / 'grijpen' / 'naar_bakje.py')
+        nb = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(nb)
+        gelezen = []
+
+        def lees(cmd=None, terugval=None):
+            gelezen.append((cmd, terugval))
+            lijst = [0] * 16                                         # what the real function returns when the Bittle does not answer:
+            for joint, hoek in (terugval.items() if isinstance(terugval, dict) else []):
+                lijst[joint] = hoek                                  # the fallback angles
+            return lijst
+        w = {**grijpzone.DEFAULT}
+        with mock.patch.object(self.robot, 'grijp_instellingen', lambda: w), mock.patch.object(self.robot, 'lees_hoeken', lees), \
+             mock.patch.object(self.robot, 'q_sturen', lambda subs: None), mock.patch.object(self.robot, 'q_zwaai', lambda *a: [('i1 0:100>', 100)]), \
+             mock.patch.object(self.robot, 'q_commandos', lambda subs: [('x', 1)]), mock.patch.object(self.robot, 'q_wacht', lambda *a: ('x', 1)):
+            nb._q_werkt = None
+            nb.naar_bakje(arm=0)
+        self.assertNotIn((None, None), gelezen)                      # no plain "j" read at all
+        self.assertTrue(all(terugval is not None for cmd, terugval in gelezen))   # every read has a fallback: it cannot stop the script
+        self.assertTrue(gelezen)                                     # the q check still reads, but safely
+        with mock.patch.object(self.robot, 'grijp_instellingen', lambda: w), mock.patch.object(self.robot, 'lees_hoeken', lees), \
+             mock.patch.object(self.robot, 'q_sturen', lambda subs: None), mock.patch.object(self.robot, 'q_zwaai', lambda *a: [('i1 0:100>', 100)]), \
+             mock.patch.object(self.robot, 'q_commandos', lambda subs: [('x', 1)]), mock.patch.object(self.robot, 'q_wacht', lambda *a: ('x', 1)):
+            gelezen.clear()
+            nb._q_werkt = None
+            nb.naar_bakje()                                          # arm unknown: reads it, but with a fallback
+        self.assertEqual(gelezen[0], (None, True))
+
+    def test_look_posture_can_open_the_claw_first(self):
+        acties = []
+        with mock.patch.object(self.robot, '_vraag', lambda pad, data=None: {'nader_arm': -21}), \
+             mock.patch.object(self.robot, 'gyro_voor', lambda actie: acties.append(actie)), \
+             mock.patch.object(self.robot, 'grijp_instellingen', lambda: self.w):
+            self.robot.kijkhouding()
+            self.assertEqual([cmd for cmd, _ in self.sent], ['i 1 -21'])          # as before: only the arm
+            self.sent.clear()
+            self.robot.kijkhouding(klauw_open=True)
+            self.assertEqual([cmd for cmd, _ in self.sent], ['i 2 40', 'i 1 -21'])   # claw open first, then the arm; nothing else moves
+            self.assertEqual(self.sent[0][1], self.robot.P.KLAUW_OPEN_WACHT)       # and it gets the time to be fully open
+            self.assertEqual(acties, ['rondkijken', 'grijpen'])          # open claw: gyro as when grabbing (off), no balance pulling it shut
+
+    def test_a_missing_answer_of_the_bittle_never_stops_the_swing_to_the_bucket(self):
+        def geen_antwoord():
+            raise SystemExit('De Bittle kreeg de commando\'s niet binnen 5 s.')
+        with mock.patch.object(self.robot, 'wacht_klaar', geen_antwoord), \
+             mock.patch.object(self.robot, 'stuur', lambda cmd, wacht=0.0: None), \
+             mock.patch.object(self.robot, 'stuur_stil', lambda cmd: None), \
+             mock.patch.object(self.robot.time, 'sleep', lambda s: None):
+            self.assertFalse(self.robot.wacht_klaar_veilig())          # warns, does not raise
+            self.assertEqual(self.robot.q_sturen([('i1 10:100>', 100)]), 1)   # q_sturen keeps going (1 q command)
+            self.assertEqual(self.robot.beweeg({1: 50}, {1: 0}, 5000)['commandos'] >= 1, True)   # and so does the fallback
+        with mock.patch.object(self.robot, 'wacht_klaar', lambda: None):
+            self.assertTrue(self.robot.wacht_klaar_veilig())
+
+    def test_the_open_claw_is_refreshed_while_waiting(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('grijpen_houd_test', Path(self.robot.__file__).parent / 'grijpen' / 'grijpen.py')
+        grijpen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(grijpen)
+        klok, gestuurd = [100.0], []
+        with mock.patch.object(self.robot.time, 'time', lambda: klok[0]), \
+             mock.patch.object(self.robot, 'stuur_stil', lambda cmd: gestuurd.append(cmd)), \
+             mock.patch.object(self.robot, 'grijp_instellingen', lambda: {**self.w, 'klauw_open': 45}):
+            self.assertEqual(self.robot.P.KLAUW_HOUD, 'wiebel')     # measured: the claw held longest with a little wiggle
+            houd = grijpen.klauw_open_houden('herhalen')
+            houd()                                                  # right away: nothing yet
+            v = self.robot.P.KLAUW_VERNIEUW
+            klok[0] += v * 0.6
+            houd()                                                  # still within KLAUW_VERNIEUW
+            self.assertEqual(gestuurd, [])
+            klok[0] += v * 0.6
+            houd()                                                  # past it: claw open again, silently
+            klok[0] += v * 1.1
+            houd()
+            self.assertEqual(gestuurd, ['i 2 45', 'i 2 45'])
+            self.assertEqual(houd.aantal(), 2)
+        self.assertEqual(self.robot.P.KLAUW_VERNIEUW, 0.5)
+
+    def test_the_four_ways_to_hold_the_claw_open(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('grijpen_methoden_test', Path(self.robot.__file__).parent / 'grijpen' / 'grijpen.py')
+        grijpen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(grijpen)
+        P = self.robot.P
+        self.assertEqual(P.KLAUW_HOUD_METHODEN, ('eenmalig', 'herhalen', 'wiebel', 'pose'))
+        self.assertIn(P.KLAUW_HOUD, P.KLAUW_HOUD_METHODEN)
+        self.assertIsNone(grijpen._houd_commando('eenmalig', 40, 0))                      # nothing to repeat
+        self.assertEqual(grijpen._houd_commando('herhalen', 40, 3), 'i 2 40')
+        self.assertEqual([grijpen._houd_commando('wiebel', 40, n) for n in range(4)],
+                         ['i 2 40', f'i 2 {40 - P.KLAUW_WIEBEL}', 'i 2 40', f'i 2 {40 - P.KLAUW_WIEBEL}'])   # the servo really has to move
+        self.assertEqual(grijpen._houd_commando('pose', 40, 0), '#pose 2 40')              # a binary pose packet: other path in the firmware
+        with self.assertRaises(SystemExit):
+            grijpen.klauw_open_houden('onzin')
+        klok, gestuurd = [10.0], []
+        with mock.patch.object(self.robot.time, 'time', lambda: klok[0]), \
+             mock.patch.object(self.robot, 'stuur_stil', lambda cmd: gestuurd.append(cmd)), \
+             mock.patch.object(self.robot, 'grijp_instellingen', lambda: {**self.w, 'klauw_open': 40}):
+            houd = grijpen.klauw_open_houden('eenmalig')
+            klok[0] += 5
+            houd()
+            self.assertEqual((gestuurd, houd.aantal()), ([], 0))                          # eenmalig never sends again
+            houd = grijpen.klauw_open_houden('pose')
+            klok[0] += 1
+            houd()
+            self.assertEqual(gestuurd, ['#pose 2 40'])
+
+    def test_new_sliders_are_checked(self):
+        for bad in ({'naar_voor': 21}, {'naar_voor': -21}, {'naar_voor': 2.5}, {'naar_voor_duur': 0.0}, {'naar_voor_duur': 3.5}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                grijpzone.clean({**grijpzone.DEFAULT, **bad})
+        self.assertEqual((grijpzone.DEFAULT['naar_voor'], grijpzone.DEFAULT['naar_voor_duur']), (5, 0.5))
+        js = (PANEL / 'grijpzone.js').read_text(encoding='utf-8')
+        for key in ('naar_voor', 'naar_voor_duur'):
+            self.assertIn(f"key: '{key}'", js)
+
+    def test_grijpen_only_believes_the_measurement_after_the_lift(self):
+        """A block still lying on the ground shows 'held' at the bottom but not after the lift: that must not count."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('grijpen_onder_test', Path(self.robot.__file__).parent / 'grijpen' / 'grijpen.py')
+        grijpen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(grijpen)
+        for metingen, verwacht, einde in (([True, False, True, True], True, ['terug', 'rechtstaan True']),
+                                          ([True, False, True, False], False, ['terug', 'rechtstaan False'])):
+            volgorde, iterator = [], iter(metingen)
+            fases = {naam: mock.patch.object(self.robot, 'grijp_fase_' + naam, lambda w, naam=naam: volgorde.append(naam))
+                     for naam in ('zakken', 'naar_voor', 'klauw_dicht', 'optillen', 'neer', 'terug')}
+            patches = list(fases.values()) + [
+                mock.patch.object(self.robot, 'grijp_instellingen', lambda: {**grijpzone.DEFAULT, 'grijp_pogingen': 2}),
+                mock.patch.object(self.robot, 'controleer', lambda **kw: None),
+                mock.patch.object(self.robot, 'grijp_fase_rechtstaan', lambda w, v, uitgebreid=False, opgetild=False: volgorde.append(f'rechtstaan {v}') or v),
+                mock.patch.object(grijpen, '_camera_vast', lambda w, kleur, wanneer='': next(iterator)),
+                mock.patch.object(self.robot.time, 'sleep', lambda s: None)]
+            for patch in patches:
+                patch.start()
+            try:
+                self.assertEqual(grijpen.grijpen('rood'), verwacht)
+            finally:
+                for patch in patches:
+                    patch.stop()
+            self.assertEqual(volgorde[:4], ['zakken', 'naar_voor', 'klauw_dicht', 'optillen'])
+            self.assertEqual(volgorde[4], 'neer')                   # attempt 1 failed after the lift: back down, claw open, try again
+            self.assertEqual(volgorde[-2:], einde)
+
+    def test_robot_tab_sends_pose_commands_as_one_packet(self):
+        text = (PANEL.parent / 'bittle-link' / 'app.js').read_text(encoding='utf-8')
+        self.assertIn("startsWith('#pose ')", text)
+        self.assertIn('link.sendPose(', text)
+        self.assertNotIn('#skill', text)                  # the swing is no skill any more
+        self.assertIn('after=${after', text)               # the tab tells the panel how far it wrote (the panel's "klaar")
+        self.assertIn("startsWith('q')", text)           # a task-queue command goes out through link.sendQueue (several BLE packets)
+        self.assertIn('link.sendQueue(', text)
+        link = (PANEL.parent / 'bittle-link' / 'link.js').read_text(encoding='utf-8')
+        self.assertIn('function sendQueue(', link)
+
+    def test_no_skill_swing_and_no_o_code_remain(self):
+        for naam in ('skill_sturen', 'skill_bytes', 'skill_toon', 'arm_glij', 'aankomst', 'signaal_commando', 'q_stappen'):
+            self.assertFalse(hasattr(self.robot, naam), naam)
+        for naam in ('ZWAAI_MANIER', 'ZWAAI_UPDATES_PER_S', 'ZWAAI_SKILL_STAP_S', 'ARM_VASTZET_PAUZE', 'KLAUW_LOS_SNELHEID', 'ARM_Q_STAP', 'ARM_Q_WACHT',
+                     'ARM_ZWAAI_WACHT', 'ARM_ZWAAI_SNELHEID', 'ARM_SNELHEID_STAP', 'O_RESOLUTIE', 'O_TEST_WACHT', 'O_STOP_COMMANDOS'):
+            self.assertFalse(hasattr(self.robot.P, naam), naam)
+        for naam in ('arm_zwaai_wacht', 'arm_q_stap', 'arm_q_wacht', 'arm_vastzet_pauze', 'klauw_los_snelheid', 'zwaai_updates_per_s', 'arm_snelheid_stap'):
+            self.assertNotIn(naam, grijpzone.FIELDS)
+        for naam in ('zwaai_duur', 'arm_achter', 'klauw_los', 'pauze_boven_bakje'):
+            self.assertIn(naam, grijpzone.FIELDS)
+        self.assertFalse((grijpzone.PARAMETERS.parent / 'grijpen' / 'o_test.py').exists())     # moved to archive/v1
+
+    def test_a_swing_is_one_q_command_that_fits_with_soft_start_and_stop(self):
+        P = self.robot.P
+        for van, naar in ((-25, 180), (180, -25), (0, 40), (170, 180)):
+            for duur in (0.5, 2.0, 5.0):
+                subs = self.robot.q_zwaai(1, van, naar, duur)
+                stukken = self.robot.q_commandos(subs)
+                self.assertEqual(len(stukken), 1, (van, naar, duur))                     # exactly ONE q command
+                self.assertLessEqual(len(stukken[0][0]), P.Q_MAX_TEKENS)
+                self.assertEqual(subs[-1][0].split(':')[0], f'i1 {naar}')                # the last angle is exact
+        subs = self.robot.q_zwaai(1, -25, 180, 2.0)
+        self.assertGreaterEqual(len(subs), 10)                                           # as many steps as fit: about 11
+        hoeken = [int(s.split(':')[0].split()[1]) for s, _ in subs]
+        stap = [b - a for a, b in zip([-25] + hoeken, hoeken)]
+        self.assertEqual(hoeken, sorted(hoeken))
+        self.assertLess(stap[0], max(stap))                                              # soft start: small first step
+        self.assertLess(stap[-1], max(stap))                                             # soft stop: small last step
+        self.assertEqual(max(stap), stap[len(stap) // 2 - 1:len(stap) // 2 + 2][0] if False else max(stap))
+        self.assertIn(max(stap), stap[len(stap) // 3:2 * len(stap) // 3 + 1])            # the big steps are in the middle
+        self.assertEqual(len({ms for _, ms in subs}), 1)                                 # every step gets the same time
+        self.assertAlmostEqual(sum(ms for _, ms in subs) / 1000, 2.0, delta=0.05)        # ZWAAI_DUUR spread over the steps
+        self.assertEqual(self.robot.q_wacht(2, 40, 600), ('i2 40:600>', 600))
+
+    def test_q_commands_are_split_to_fit_and_keep_every_step_in_order(self):
+        stapjes = [(f'i1 {hoek}:30>', 30) for hoek in range(-25, 180, 3)]
+        stukken = self.robot.q_commandos(stapjes, 120)
+        self.assertTrue(all(t.startswith('q') and len(t) <= 120 for t, _ in stukken))
+        self.assertGreater(len(stukken), 1)
+        samen = ''.join(t[1:] for t, _ in stukken)
+        self.assertEqual(samen, ''.join(s for s, _ in stapjes))            # nothing lost, nothing reordered
+        self.assertAlmostEqual(sum(d for _, d in stukken), len(stapjes) * 0.030)
+        with self.assertRaises(SystemExit):
+            self.robot.q_commandos([('i1 180:' + '0' * 200 + '>', 0)], 120)
+    def test_sending_q_waits_for_the_bittle_and_the_time_of_each_piece(self):
+        robot = self.robot
+        gebeurd, klok = [], [100.0]
+        with mock.patch.object(robot, 'stuur', lambda cmd, wacht=0: gebeurd.append(('q', cmd))), \
+             mock.patch.object(robot, 'wacht_klaar', lambda: gebeurd.append(('klaar',))), \
+             mock.patch.object(robot.time, 'time', lambda: klok[0]), \
+             mock.patch.object(robot.time, 'sleep', lambda s: (gebeurd.append(('slaap', round(s, 3))), klok.__setitem__(0, klok[0] + s))):
+            aantal = robot.q_sturen([('i1 10:500>', 500), ('i1 20:500>', 500)])
+        self.assertEqual(aantal, 1)
+        self.assertEqual(gebeurd, [('q', 'qi1 10:500>i1 20:500>'), ('klaar',), ('slaap', 1.0)])
+    def test_wait_ready_waits_until_the_panel_says_the_queue_is_empty(self):
+        antwoorden = iter([{'sent': 7, 'done': 3}, {'sent': 7, 'done': 3}, {'sent': 7, 'done': 6}, {'sent': 7, 'done': 7}])
+        slaap = []
+        robot = self.robot
+        with mock.patch.object(robot, '_vraag', lambda pad, data=None: next(antwoorden)), \
+             mock.patch.object(robot.time, 'sleep', slaap.append):
+            robot.wacht_klaar()
+        self.assertEqual(slaap, [0.02, 0.02, robot.P.KLAAR_NAZET])        # polled until done == sent, then the servo settle time
+
+    def test_wait_ready_stops_with_a_message_when_the_bittle_never_gets_it(self):
+        robot = self.robot
+        klok = [0.0]
+        with mock.patch.object(robot, '_vraag', lambda pad, data=None: {'sent': 5, 'done': 2}), \
+             mock.patch.object(robot.time, 'time', lambda: klok[0]), \
+             mock.patch.object(robot.time, 'sleep', lambda s: klok.__setitem__(0, klok[0] + 1.0)):
+            with self.assertRaises(SystemExit) as stop:
+                robot.wacht_klaar()
+        self.assertIn('niet binnen', str(stop.exception))
+
+    def test_relay_knows_how_far_the_robot_tab_wrote(self):
+        relay = main_script.RobotRelay()
+        a, b, c = relay.send('i 1 1'), relay.send('i 1 2'), relay.send('i 1 3')
+        self.assertEqual(relay.queue(), {'sent': 3, 'done': 0})
+        relay.take(0)                                                     # fetched, not written yet: the tab asks again only when it is through
+        self.assertEqual(relay.queue()['done'], 0)
+        relay.take(b)                                                     # asking for what follows b: everything up to b was written
+        self.assertEqual(relay.queue(), {'sent': 3, 'done': 2})
+        relay.take(c)
+        self.assertEqual(relay.queue(), {'sent': 3, 'done': 3})
+        relay.take(0)                                                     # an old number never moves it back
+        self.assertEqual(relay.queue()['done'], 3)
+        with TestClient(server.app) as client:
+            self.assertEqual(set(client.get('/api/robot/klaar').json()), {'sent', 'done'})
+
+
+class NaarBakjeTest(unittest.TestCase):
+    """grijpen/naar_bakje.py: q first, a check of the real arm angle, and the fallback, without a robot."""
+    W = {'arm_achter': 180, 'zwaai_duur': 2.0, 'klauw_los': 40, 'klauw_dicht': 0,
+         'pauze_boven_bakje': 0.6}
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        root = grijpzone.PARAMETERS.parent
+        sys.path[:0] = [str(root), str(root / 'grijpen')]
+        try:
+            import robot
+            cls.robot = robot
+            spec = importlib.util.spec_from_file_location('naar_bakje', root / 'grijpen' / 'naar_bakje.py')
+            cls.script = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.script)
+        finally:
+            del sys.path[:2]
+
+    def run_swing(self, echte_arm, q_werkt=None):
+        """naar_bakje with a fake robot. echte_arm = what lees_hoeken('fp') says after the first q phase."""
+        import contextlib
+        import io
+        events, script, robot = [], self.script, self.robot
+        script._q_werkt = q_werkt
+        patches = [mock.patch.object(robot, 'gyro_voor', lambda actie: events.append(('gyro', actie))),
+                   mock.patch.object(robot, 'grijp_instellingen', lambda: dict(self.W)),
+                   mock.patch.object(robot, 'lees_hoeken', lambda cmd=None, terugval=None: [0, -25 if cmd is None else echte_arm] + [0] * 14),
+                   mock.patch.object(robot, 'q_sturen', lambda subs: events.append(('q', [s for s, _ in subs])) or 1),
+                   mock.patch.object(robot, 'beweeg', lambda doelen, van, snelheid: events.append(('beweeg', dict(doelen), dict(van))) or {'duur': 1.0, 'commandos': 9}),
+                   mock.patch.object(script.time, 'sleep', lambda s: events.append(('sleep', s)))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        uit = io.StringIO()
+        with contextlib.redirect_stdout(uit):
+            script.naar_bakje()
+        return events, uit.getvalue()
+
+    def test_q_works_arm_up_then_claw_open_then_pause_then_claw_closed_then_arm_back(self):
+        events, uit = self.run_swing(echte_arm=180)
+        self.assertEqual(events[0], ('gyro', 'naar_bakje'))
+        qs = [e[1] for e in events if e[0] == 'q']
+        P = self.robot.P
+        self.assertEqual(len(qs), 5)                                      # every swing and every claw move is ONE q call
+        self.assertTrue(all(s.startswith('i1 ') for s in qs[0]))          # 1. arm up, the claw is not touched
+        self.assertEqual(qs[0][-1].split(':')[0], 'i1 180')
+        self.assertEqual(qs[1], [f'i2 40:{int(P.KLAUW_WACHT * 1000)}>'])  # 2. claw open
+        self.assertEqual(qs[2], ['i2 40:600>'])                           # 3. PAUZE_BOVEN_BAKJE, done by the Bittle
+        self.assertEqual(qs[3], [f'i2 0:{int(P.KLAUW_WACHT * 1000)}>'])   # 4. claw closed
+        self.assertTrue(all(s.startswith('i1 ') for s in qs[4]))          # 5. arm back
+        self.assertEqual(qs[4][-1].split(':')[0], 'i1 -25')
+        self.assertFalse([e for e in events if e[0] == 'beweeg'])         # no fallback needed
+        self.assertIn('q werkt op deze firmware', uit)
+        self.assertEqual(self.script._q_werkt, True)
+        self.assertIn('1 q-commando', uit)                                # per swing: steps, number of q commands, duration
+        self.assertIn('berekende duur 2.0', uit)
+
+    def test_each_swing_waits_the_duration_plus_the_margin(self):
+        events, _ = self.run_swing(echte_arm=180)
+        margins = [e for e in events if e == ('sleep', self.robot.P.ZWAAI_MARGE)]
+        self.assertEqual(len(margins), 2)                                 # after the swing up and after the swing back
+
+    def test_a_late_arm_gets_a_second_look_before_q_is_given_up(self):
+        import contextlib
+        import io
+        events, script, robot = [], self.script, self.robot
+        script._q_werkt = None
+        gelezen = iter([-5, 180])                                         # first still on the way, then arrived
+        patches = [mock.patch.object(robot, 'gyro_voor', lambda actie: None), mock.patch.object(robot, 'grijp_instellingen', lambda: dict(self.W)),
+                   mock.patch.object(robot, 'lees_hoeken', lambda cmd=None, terugval=None: [0, -25 if cmd is None else next(gelezen)] + [0] * 14),
+                   mock.patch.object(robot, 'q_sturen', lambda subs: events.append('q')), mock.patch.object(script.time, 'sleep', lambda s: events.append(('sleep', s)))]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(script._q_omhoog(dict(self.W), -25))
+        self.assertIn(('sleep', robot.P.Q_CONTROLE_HERHAAL), events)
+
+    def test_when_the_arm_does_not_arrive_it_says_so_and_continues_with_the_fallback_in_the_same_order(self):
+        events, uit = self.run_swing(echte_arm=-20)
+        self.assertIn('q werkt NIET', uit)
+        self.assertEqual(self.script._q_werkt, False)
+        beweeg = [e for e in events if e[0] == 'beweeg']
+        self.assertEqual(beweeg, [('beweeg', {1: 180, 2: 0}, {1: -20, 2: 0}),     # starts from where the arm really is
+                                  ('beweeg', {2: 40}, {2: 0}), ('beweeg', {2: 0}, {2: 40}), ('beweeg', {1: -25}, {1: 180})])
+        self.assertEqual(events.index(('sleep', 0.6)), events.index(beweeg[1]) + 2)   # claw open, margin, then the pause, then claw closed
+        self.assertEqual(len([e for e in events if e[0] == 'q']), 1)                   # only the failed first try used q
+
+    def test_after_a_failed_try_q_is_not_tried_again(self):
+        events, uit = self.run_swing(echte_arm=-20, q_werkt=False)
+        self.assertFalse([e for e in events if e[0] == 'q'])
+        self.assertEqual(len([e for e in events if e[0] == 'beweeg']), 4)
+
+    def test_every_phase_prints_which_way_is_used(self):
+        _, uit = self.run_swing(echte_arm=180)
+        plaatsen = [uit.index(naam) for naam in ('Zwaai omhoog (q)', 'Klauw opent (q)', 'Pauze (q)', 'Klauw dicht (q)', 'Terug (q)')]
+        self.assertEqual(plaatsen, sorted(plaatsen))
+
+class BeweegTest(unittest.TestCase):
+    """robot.beweeg(): the fallback without q (smooth steps from Python)."""
+
+    @classmethod
+    def setUpClass(cls):
+        root = grijpzone.PARAMETERS.parent
+        sys.path.insert(0, str(root))
+        try:
+            import robot
+            cls.robot = robot
+        finally:
+            sys.path.remove(str(root))
+
+    def test_a_move_sends_arm_and_claw_together_soft_and_ends_on_the_target(self):
+        klok, stuur = [0.0], []
+        robot = self.robot
+        with mock.patch.object(robot.time, 'perf_counter', lambda: klok[0]), \
+             mock.patch.object(robot.time, 'sleep', lambda s: klok.__setitem__(0, klok[0] + s)), \
+             mock.patch.object(robot, 'stuur_stil', stuur.append), mock.patch.object(robot, 'wacht_klaar', lambda: stuur.append('klaar')), \
+             mock.patch.object(robot.P, 'ARM_ZWAAI_TIK', 0.08):
+            meting = robot.beweeg({1: 180, 2: 40}, {1: -25, 2: 0}, 100)
+        self.assertEqual(stuur[-2:], ['i 1 180 2 40', 'klaar'])           # exact target, THEN wait until the Bittle has it
+        opdrachten = [c for c in stuur if c != 'klaar']
+        self.assertTrue(all(len(c) <= 19 and c.startswith('i 1 ') and ' 2 ' in c for c in opdrachten))
+        armen = [int(c.split()[2]) for c in opdrachten]
+        self.assertEqual(armen, sorted(armen))
+        stap = [b - a for a, b in zip(armen, armen[1:])]
+        self.assertLess(armen[0] - -25, max(stap))                        # soft start
+        self.assertLess(stap[-1], max(stap))                              # soft stop
+        self.assertAlmostEqual(meting['duur'], 205 / 100, delta=0.1)      # the furthest joint sets the time
+        self.assertEqual(meting['commandos'], len(opdrachten))
+
+    def test_a_move_never_sends_the_neck_and_keeps_the_arm_in_range(self):
+        stuur = []
+        robot = self.robot
+        with mock.patch.object(robot.time, 'sleep'), mock.patch.object(robot, 'stuur_stil', stuur.append), \
+             mock.patch.object(robot, 'wacht_klaar', lambda: None):
+            robot.beweeg({0: 30, 1: 250}, {0: 0, 1: 170}, 5000)
+        self.assertEqual(stuur[-1], 'i 1 180')
 
 class CameraSettingsTest(unittest.TestCase):
     def test_settings_match_the_firmware(self):

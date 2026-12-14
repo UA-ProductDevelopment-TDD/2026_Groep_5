@@ -5,23 +5,56 @@ Scripts starten vanuit het control panel (tabblad Python scripts, ▶ Run). Het 
 PANEEL_URL. De Bluetooth-verbinding zit in het tabblad Robot, de camera in het tabblad Camera: scripts maken dus nooit
 zelf een Bluetooth- of cameraverbinding, alles loopt via het paneel.
 
+Gyro (auto-balance) per handeling: elke functie hieronder zet eerst zelf de juiste stand (P.GYRO_PER_ACTIE, live uit tabblad Robot >
+  Gyro per handeling), stuurt het commando altijd en print "gyro aan (naar_bakje)" in OUTPUT.
+  gyro(aan, reden)      de gyro ZEKER aan (gB) of uit (gb) zetten, het commando gaat ALTIJD; wacht P.GYRO_WISSEL_PAUZE
+  gyro_voor(actie)      de stand voor een handeling: wandelen, draaien, grijpen, stilstaan, rondkijken, naar_bakje, legen
+  gyro_stand()          True/False/None: staat de gyro nu aan, uit, of onbekend
+  gyro_instellingen()   {actie: True/False} zoals het paneel ze nu heeft
+
 Bewegen
   rechtstaan()          kup, wacht tot hij staat
   zoekhouding()         rechtstaan + arm naar ZOEK_ARMHOEK (camera kijkt schuin naar de mat)
+  naderhouding()        rechtstaan + arm naar NADER_ARMHOEK (lager: de camera ziet een blokje vlak voor de klauw)
+  zie_blokje(kleur)     foto + zoek_blokje: Zicht met alles waarop nader_blokje beslist (ook voor het beeld en de uitleg)
+  nader_blokje(kleur, zicht=None)   te ver weg (onderrand boven de DOELLIJN) en recht voor hem: een stukje vooruit wandelen (de arm blijft staan);
+                        geeft Volg(richting, op_lijn, afstand, onderrand, vooruit).
+  grijpklaar(stand)     True als het blokje in het midden ligt en de onderrand op de doellijn (binnen de marge)
+  kijkhouding()         alleen de arm naar NADER_ARMHOEK (zonder kup), voor een robot die al recht staat
+  doelvak(w)            het DOELVAK (links, boven, rechts, onder, fracties); het MIDDELPUNT van het blokje moet erin liggen (grijpklaar)
+  doelvak_hint(stand, kleur, w)   None als het goed ligt, anders "meer naar links/rechts", "dichterbij", "verder weg"
+  doelvak_regel(zicht, stand)     regel voor OUTPUT: middelpunt van blokje en vak in pixels, verschil en hint
   stil()                kbalance (stilstaan)
   vooruit(seconden)     wandelen, daarna stil()
   draai_links(seconden) draaien op de plaats, daarna stil()
   draai_rechts(seconden)
   zitten()              de Petoi-skill uit parameters.ZIT_SKILL
   skill(naam, wacht)    een ingebouwde Petoi-skill uit petoi_skills.json, bv. "sit" of "ksit"
+  grijp_beweging(manier=None)  de grijpbeweging: originele kpickD ("skill") of de eigen, instelbare versie ("eigen"),
+                        volgens P.GRIJP_MANIER. grijp_instellingen() geeft de schuifjes van tabblad Camera > Grijpbeweging;
+                        grijp_fase_zakken / _klauw_dicht / _controle / _rechtstaan zijn de 4 fases apart (stapmodus);
+                        grijp_origineel() en grijp_frame_sturen(hoeken, wacht) zijn de losse stukken
+                        grijpen.py gebruikt ook grijp_fase_naar_voor (schouders GRIJP_NAAR_VOOR graden: lichaam schuift naar voren), grijp_fase_optillen
+                        (frame 4), grijp_fase_neer (nieuwe poging) en grijp_fase_terug (weer normaal), met grijp_fase_rechtstaan(opgetild=True)
+  stuur_stil(cmd)       idem, maar zonder te printen (veel kleine stapjes na elkaar)
+  q_zwaai / q_wacht / q_sturen   taakwachtrij van de firmware (q): 1 zwaai = 1 q-commando met zachte start en stop, de Bittle doet zelf de timing
+  beweeg(doelen, van, snelheid)   terugval zonder q: arm en/of klauw vloeiend met tussenstappen vanuit Python
+  wacht_klaar()         wacht tot alle commando's die het paneel kreeg echt bij de Bittle zijn aangekomen (wachtrij leeg)
   stuur(cmd, wacht=0)   1 los OpenCat-commando (bv. "i 2 40"), daarna 'wacht' seconden wachten
+  BLOKJES_IN_BAKJE, bakje_plus(), bakje_leeg()   teller van de blokjes in het bakje (+1 na een geslaagde keer, 0 na legen)
 
 Lezen
   lees_hoeken()         lijst van 16 servohoeken (index = servonummer), zoals de Bittle ze meldt na "j"
-  klauwhoek()           de hoek van de klauw (joint 2)
+                        lees_hoeken(cmd, terugval=True): wacht eerst tot de wachtrij leeg is, probeert 2 keer en stopt NOOIT (valt terug op de laatst
+                        gestuurde hoeken); voor als er een blokje in de klauw zit
+  laatste_hoek(joint)   de laatste hoek die stuur() voor die joint stuurde (None = nog niets), zonder "j"
+  klauwhoek()           de hoek van de klauw (joint 2), zoals "j" hem meldt = de laatst BEVOLEN hoek
+  ruw_antwoord(cmd, wacht)  stuurt cmd en geeft de ruwe tekst terug die de Bittle in 'wacht' s terugstuurde (bv. de f-stroom)
+  verbinding()          "ble" of "serial": hoe het tabblad Robot met de Bittle verbonden is (f-rijen komen alleen via serial)
   foto(bewaar=None)     een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/ (bewaar=False: niet)
   kleurgrenzen()        de HSV-grenzen van de schuifjes in het tabblad Camera, op dit moment
   zoekinstellingen()    alle schuifjes van Zoekhouding en zones (kijkzone, scheiding ver/dicht, min. oppervlak, ruisfilter)
+  zoek_instellen(**w)   zet schuifjes van Zoekhouding en zones (bv. doellijn=0.77); Opslaan in het paneel zet ze in parameters.py
   kijkzone()            deel van het beeld (onder->boven) dat doorzocht wordt, zoals het schuifje nu staat
   camera_instellen(**w) camera aanpassen, bv. brightness=1, aec=0, aec_value=300, awb=0
                         (opgeslagen waarden: P.CAMERA_INSTELLINGEN; het paneel zet ze terug bij Connect)
@@ -38,12 +71,30 @@ Dit is een hulpbestand, geen script: het staat niet in de lijst van het paneel.
 import json
 import os
 import time
+from collections import namedtuple
 import urllib.error
 import urllib.request
 
 import parameters as P
 
 PANEEL = os.environ.get("PANEEL_URL", "http://127.0.0.1:8765")
+
+BLOKJES_IN_BAKJE = 0   # teller: +1 na elke geslaagde grijpen_naar_bakje, 0 na legen. Leeft zolang het script draait.
+
+
+def bakje_plus():
+    """Een blokje meer in het bakje: teller +1, print hem en geef hem terug."""
+    global BLOKJES_IN_BAKJE
+    BLOKJES_IN_BAKJE += 1
+    print(f"BLOKJES_IN_BAKJE = {BLOKJES_IN_BAKJE}", flush=True)
+    return BLOKJES_IN_BAKJE
+
+
+def bakje_leeg():
+    """Het bakje is leeg gemaakt: teller op 0, print hem."""
+    global BLOKJES_IN_BAKJE
+    BLOKJES_IN_BAKJE = 0
+    print(f"BLOKJES_IN_BAKJE = {BLOKJES_IN_BAKJE} (bakje leeg)", flush=True)
 
 
 # ------------------------------------------------------------------ verbinding met het paneel
@@ -84,16 +135,181 @@ def controleer(robot=True, camera=False):
 
 
 # ------------------------------------------------------------------ bewegen
+LAATSTE_HOEK = {}   # {joint: hoek}: de laatste hoek die stuur() per joint bevolen heeft ("i 1 0 2 2" en "#pose 8 30 ...")
+
+
+def _onthoud(cmd):
+    """Onthoud de hoeken uit een "i"- of "#pose"-commando (paren joint hoek)."""
+    delen = cmd.split()
+    if delen and delen[0] in ("i", "#pose"):
+        for joint, hoek in zip(delen[1::2], delen[2::2]):
+            try:
+                LAATSTE_HOEK[int(joint)] = int(float(hoek))
+            except ValueError:
+                pass
+
+
+def laatste_hoek(joint):
+    """De laatste hoek die dit script voor 'joint' stuurde (bv. laatste_hoek(P.ARM)), of None als er nog niets gestuurd is.
+    Zo hoeft naar_bakje() de armhoek niet met 'j' te vragen terwijl er nog commando's in de wachtrij staan."""
+    return LAATSTE_HOEK.get(joint)
+
+
 def stuur(cmd, wacht=0.0):
     """Stuur 1 OpenCat-commando en wacht daarna 'wacht' seconden."""
     print("  >", cmd, flush=True)
     _vraag("/api/robot/send", {"command": cmd})
+    _onthoud(cmd)
     if wacht:
         time.sleep(wacht)
 
 
+def gyro_stand():
+    """True/False: de gyro (auto-balance) van de Bittle staat nu aan/uit, zoals tabblad Robot hem meldt. None = onbekend."""
+    return _vraag("/api/main").get("gyro")
+
+
+def gyro(aan, reden=""):
+    """Zet de gyro ZEKER aan (gB) of uit (gb), geen wisselknop. Stuurt het commando ALTIJD, ook als het paneel denkt dat de stand al
+    goed is (die onthouden stand klopt niet altijd met de echte Bittle), wacht P.GYRO_WISSEL_PAUZE s en print altijd
+    "gyro aan (reden)" in OUTPUT. Geeft altijd True."""
+    stuur(P.GYRO_AAN_CMD if aan else P.GYRO_UIT_CMD, P.GYRO_WISSEL_PAUZE)
+    print(f"gyro {'aan' if aan else 'uit'}" + (f" ({reden})" if reden else ""), flush=True)
+    return True
+
+
+def gyro_instellingen():
+    """De gyro per handeling zoals het tabblad Robot > Gyro per handeling hem nu heeft: {actie: True/False}.
+    Opgeslagen waarde: P.GYRO_PER_ACTIE."""
+    return _vraag("/api/gyro")
+
+
+def gyro_voor(actie):
+    """Zet de gyro goed voor een handeling (wandelen, draaien, grijpen, stilstaan, rondkijken, naar_bakje, legen), volgens P.GYRO_PER_ACTIE
+    (live uit het paneel). Stuurt het gyro-commando altijd (zie gyro()). Een onbekende handeling stopt met een duidelijke melding."""
+    stand = gyro_instellingen()
+    if actie not in stand:
+        raise SystemExit(f"Onbekende handeling {actie!r} voor de gyro. Kies uit: {', '.join(stand)}.")
+    return gyro(stand[actie], actie)
+
+
+def stuur_stil(cmd):
+    """Stuur 1 OpenCat-commando zonder het te printen (bv. een lang commando dat je zelf al toont)."""
+    _vraag("/api/robot/send", {"command": cmd})
+    _onthoud(cmd)
+
+
+def wacht_klaar():
+    """Wacht tot elk commando dat een script aan het paneel gaf ook echt door het tabblad Robot naar de Bittle is geschreven
+    (de wachtrij is leeg), en daarna nog P.KLAAR_NAZET s voor de servo's. Een vaste wachttijd weet dat niet. Stopt met een duidelijke
+    melding als het na P.KLAAR_TIMEOUT s niet gelukt is (tabblad Robot dicht of verbinding weg)."""
+    doel = _vraag("/api/robot/klaar")["sent"]
+    einde = time.time() + P.KLAAR_TIMEOUT
+    while _vraag("/api/robot/klaar")["done"] < doel:
+        if time.time() > einde:
+            raise SystemExit(f"De Bittle kreeg de commando's niet binnen {P.KLAAR_TIMEOUT:g} s. Staat tabblad Robot open en verbonden?")
+        time.sleep(0.02)
+    time.sleep(P.KLAAR_NAZET)
+
+
+def wacht_klaar_veilig():
+    """Zoals wacht_klaar(), maar stopt NOOIT: komt de bevestiging van de Bittle niet binnen P.KLAAR_TIMEOUT s, dan een waarschuwing in OUTPUT
+    en het script gaat door (met een blokje in de klauw is stoppen het ergste wat kan). Geeft True (bevestigd) of False (geen bevestiging)."""
+    try:
+        wacht_klaar()
+        return True
+    except SystemExit as fout:
+        print(f"  Waarschuwing: {fout} Het script gaat door.", flush=True)
+        return False
+
+
+def q_zwaai(joint, van, naar, duur):
+    """De zwaai van 'joint' van 'van' naar 'naar' in 'duur' s als sub-commando's voor EEN q-commando: [("i1 -22:182>", 182), ...] (tekst, ms).
+    De code rekent zelf uit hoeveel stapjes er in het q-commando passen (P.Q_MAX_TEKENS tekens, met het langste stapje; nooit meer),
+    verdeelt de hoeken met zachte start en stop (t*t*(3-2t): klein aan het begin en einde, groot in het midden; het laatste is exact
+    'naar') en geeft elk stapje evenveel tijd: duur / aantal. Format volgens docs.petoi.com (nested task queue): "i<joint> <hoek>:<ms>>"."""
+    afstand = abs(naar - van)
+    for aantal in range(max(1, min(afstand, 60)), 0, -1):
+        ms = max(1, int(round(duur * 1000 / aantal)))
+        hoeken = [round(van + (naar - van) * _zacht(k / aantal)) for k in range(1, aantal + 1)]
+        hoeken[-1] = naar
+        subs = [(f"i{joint} {hoek}:{ms}>", ms) for hoek in hoeken]
+        if 1 + sum(len(s) for s, _ in subs) <= P.Q_MAX_TEKENS:
+            return subs
+    raise SystemExit(f"Zelfs 1 stapje past niet in {P.Q_MAX_TEKENS} tekens.")
+
+def q_wacht(joint, hoek, ms):
+    """1 sub-commando dat de joint naar 'hoek' zet en daarna 'ms' ms wacht (klauw open/dicht, of de pauze boven het bakje)."""
+    return (f"i{joint} {hoek}:{int(ms)}>", int(ms))
+
+
+def q_commandos(subs, max_tekens=None):
+    """Knip een lijst sub-commando's in q-commando's van hoogstens max_tekens (standaard P.Q_MAX_TEKENS): [(tekst, duur_s), ...]."""
+    max_tekens = max_tekens or P.Q_MAX_TEKENS
+    stukken, tekst, ms = [], "q", 0
+    for sub, wacht in subs:
+        if len(sub) + 1 > max_tekens:
+            raise SystemExit(f"Het sub-commando {sub!r} past niet in {max_tekens} tekens.")
+        if len(tekst) + len(sub) > max_tekens:
+            stukken.append((tekst, ms / 1000))
+            tekst, ms = "q", 0
+        tekst, ms = tekst + sub, ms + wacht
+    if ms or tekst != "q":
+        stukken.append((tekst, ms / 1000))
+    return stukken
+
+
+def q_sturen(subs):
+    """Stuur de sub-commando's als q-commando('s') en wacht tot de Bittle ze heeft uitgevoerd: per stuk wacht_klaar() en dan de rest van
+    de som van de ':ms'-wachttijden (de Bittle doet de timing zelf). Geeft het aantal q-commando's."""
+    stukken = q_commandos(subs)
+    for tekst, duur in stukken:
+        begin = time.time()
+        stuur(tekst)
+        wacht_klaar_veilig()   # geen bevestiging: waarschuwen en toch de rest van de duur afwachten, nooit stoppen
+        rest = begin + duur - time.time()
+        if rest > 0:
+            time.sleep(rest)
+    return len(stukken)
+
+
+def _zacht(t):
+    """Zacht starten en stoppen (smoothstep): 0 -> 1 voor t van 0 tot 1."""
+    return t * t * (3 - 2 * t)
+
+
+def beweeg(doelen, van, snelheid):
+    """Terugval zonder q, zoals archive/v1/arm.py beweeg(): in 1 vloeiende beweging naar {joint: hoek} vanaf {joint: hoek} 'van', met
+    'snelheid' graden per seconde voor het joint dat het verst moet (de rest komt gelijktijdig aan), zacht starten en stoppen
+    (t*t*(3-2t)). Per tik (P.ARM_ZWAAI_TIK s) gaat 1 commando met alle joints ("i 1 180 2 40"); de arm blijft binnen -90..180 en de nek
+    (joint 0) wordt nooit gestuurd. Het laatste commando is exact de doelhoek; daarna wacht_klaar(). Geeft {"duur", "commandos"}."""
+    doelen = {j: a for j, a in doelen.items() if j != P.NEK}
+    if P.ARM in doelen:
+        doelen[P.ARM] = max(-90, min(180, doelen[P.ARM]))
+    joints = sorted(doelen)
+    if not joints:
+        return {"duur": 0.0, "commandos": 0}
+    duur = max(abs(doelen[j] - van.get(j, 0)) for j in joints) / max(snelheid, 1)
+    stuur_hoeken = lambda hoeken: stuur_stil("i " + " ".join(f"{j} {hoeken[j]}" for j in joints))
+    start, laatste, aantal = time.perf_counter(), None, 0
+    while duur > 0:
+        t = (time.perf_counter() - start) / duur
+        if t >= 1.0:
+            break
+        f = _zacht(t)
+        hoeken = {j: round(van.get(j, 0) + (doelen[j] - van.get(j, 0)) * f) for j in joints}
+        if hoeken != laatste:
+            stuur_hoeken(hoeken)
+            laatste, aantal = hoeken, aantal + 1
+        time.sleep(P.ARM_ZWAAI_TIK)
+    stuur_hoeken({j: round(doelen[j]) for j in joints})
+    gemeten = time.perf_counter() - start
+    wacht_klaar_veilig()   # nooit stoppen met een blokje in de klauw
+    return {"duur": gemeten, "commandos": aantal + 1}
+
 def rechtstaan():
-    """Laat de Bittle rechtstaan (kup) en wacht tot hij staat."""
+    """Laat de Bittle rechtstaan (kup) en wacht tot hij staat. Gyro volgens "stilstaan"."""
+    gyro_voor("stilstaan")
     stuur(P.CMD_RECHT, P.WACHT_NA_KUP)
 
 
@@ -101,32 +317,183 @@ def zoekhouding():
     """Rechtstaan met de arm op P.ZOEK_ARMHOEK: de camera kijkt schuin naar de mat vóór de robot.
     Gebruikt de schuifwaarde van het paneel als die er is (tabblad Camera > Zoekhouding), anders P.ZOEK_ARMHOEK."""
     rechtstaan()
-    stuur(f"i {P.ARM} {_vraag('/api/zoek')['arm']}", P.ZOEK_ARM_WACHT)
+    gyro_voor("rondkijken")
+    hoek = _vraag('/api/zoek')['arm']
+    stuur(f"i {P.ARM} {hoek}", P.ZOEK_ARM_WACHT)
 
+
+def kijkhouding(klauw_open=False):
+    """Alleen de arm naar NADER_ARMHOEK (zoals naderhouding(), maar zonder kup): voor een robot die al recht staat. De camera kijkt dan
+    zoals vlak voor het grijpen. klauw_open=True: de klauw gaat eerst open (KLAUW_OPEN van de schuifjes), zodat je ziet waar het blokje
+    tussen de klauw moet liggen."""
+    gyro_voor("grijpen" if klauw_open else "rondkijken")   # open klauw: gyro uit zoals bij het grijpen, anders trekt de balans de klauw dicht
+    if klauw_open:
+        stuur(f"i {P.KLAUW} {grijp_instellingen()['klauw_open']}", P.KLAUW_OPEN_WACHT)
+    hoek = _vraag('/api/zoek')['nader_arm']
+    stuur(f"i {P.ARM} {hoek}", P.ZOEK_ARM_WACHT)
+
+
+def naderhouding():
+    """Rechtstaan met de arm op NADER_ARMHOEK (lager dan ZOEK_ARMHOEK): de camera kijkt schuin naar beneden en een blokje
+    vlak voor de klauw is nog in beeld. Gebruikt de schuifwaarde van het paneel (tabblad Camera > Zoekhouding en zones)."""
+    rechtstaan()
+    gyro_voor("rondkijken")
+    hoek = _vraag('/api/zoek')['nader_arm']
+    stuur(f"i {P.ARM} {hoek}", P.ZOEK_ARM_WACHT)
+
+
+Volg = namedtuple("Volg", "richting op_lijn afstand onderrand vooruit midden", defaults=(0.0, None))   # op_lijn: het middelpunt ligt op de hoogte van het DOELVAK; midden = (x, y) van het middelpunt (fracties)
+Zicht = namedtuple("Zicht", "kleur beeld w grenzen vlekken vlek richting afstand onderrand midden", defaults=(None,))
+
+
+def plek_t_o_v_doelvak(y, w):
+    """"op" / "te ver" / "te dichtbij": waar de hoogte y (0 = boven, 1 = onder) van het MIDDELPUNT van een blokje ligt ten opzichte van het
+    DOELVAK (w = zoekinstellingen(): doelvak_y +- doelvak_h / 2 telt als op). De camera staat vast (arm op NADER_ARMHOEK), dus de plek in het
+    beeld is de afstand: een blokje hoger in het beeld ligt verder weg."""
+    fout = y - w["doelvak_y"]
+    return "op" if abs(fout) <= w["doelvak_h"] / 2 else "te ver" if fout < 0 else "te dichtbij"
+
+
+def richting_t_o_v_doelvak(x, w):
+    """"links" / "midden" / "rechts": waar de x (0 = links, 1 = rechts) van het middelpunt van een blokje ligt ten opzichte van het DOELVAK."""
+    fout = x - w["doelvak_x"]
+    return "midden" if abs(fout) <= w["doelvak_b"] / 2 else "links" if fout < 0 else "rechts"
+
+
+def plek_t_o_v_lijn(onderrand, w):   # OUD: de doellijn is vervangen door het DOELVAK (plek_t_o_v_doelvak)
+    """"op" / "te ver" / "te dichtbij": waar de onderrand (0 = boven, 1 = onder) van een blokje ligt ten opzichte van de DOELLIJN
+    (w = zoekinstellingen(), binnen w['doellijn_marge'] telt als op de lijn). De camera staat vast (arm op NADER_ARMHOEK), dus de plek in het
+    beeld is de afstand: een blokje hoger in het beeld ligt verder weg."""
+    fout = onderrand - w["doellijn"]
+    return "op" if abs(fout) <= w["doellijn_marge"] else "te ver" if fout < 0 else "te dichtbij"
+
+
+def kies_vlek(vlekken, kleur):
+    """De beste vlek van 'kleur' uit zoek_blokje.vind_vlekken: dicht wint boven ver, daarbinnen de grootste. None als er geen is."""
+    eigen = [v for v in vlekken if v[0] == kleur]
+    return max(eigen, key=lambda v: (v[5] == "dicht", v[3] * v[4])) if eigen else None
+
+
+def zie_blokje(kleur, beeld=None):
+    """Neem een foto (of gebruik 'beeld') en zoek het blokje van 'kleur' met zoek_blokje.vind_vlekken en de schuifjes van het paneel.
+    Geeft Zicht(kleur, beeld, w, grenzen, vlekken, vlek, richting, afstand, onderrand): alles waarop nader_blokje beslist. Teken en print
+    uit deze Zicht, dan toont het beeld precies wat de beslissing gebruikt. vlek = de gekozen vlek (dicht wint, dan de grootste)
+    of None; richting "links"/"midden"/"rechts"; afstand "dicht"/"ver"; onderrand = onderkant van het kader (0 = boven, 1 = onder).
+    De kleur wordt getrimd en in kleine letters gezet; een onbekende kleur stopt met een duidelijke melding (niet stilletjes 'niets gezien')."""
+    import sys
+    kleurmap = os.path.join(P.MAP, "kleur")
+    if kleurmap not in sys.path:
+        sys.path.append(kleurmap)
+    import zoek_blokje   # pas hier: zoek_blokje importeert zelf robot
+    grenzen = kleurgrenzen() or P.KLEURGRENZEN
+    naam = str(kleur).strip().lower()
+    if naam not in grenzen:
+        raise SystemExit(f"Onbekende kleur {kleur!r}. Kies uit: {', '.join(grenzen)}.")
+    w = zoekinstellingen()
+    if beeld is None:
+        beeld = foto(bewaar=False)
+    hoogte, breedte = beeld.shape[:2]
+    vlekken = zoek_blokje.vind_vlekken(beeld, grenzen, w)
+    vlek = kies_vlek(vlekken, naam)
+    if vlek is None:
+        return Zicht(naam, beeld, w, grenzen, vlekken, None, None, None, None)
+    _, x, y, b, h, afstand = vlek
+    midden = (x + b / 2) / breedte
+    mx, my = (x + b / 2) / breedte, (y + h / 2) / hoogte
+    return Zicht(naam, beeld, w, grenzen, vlekken, vlek, richting_t_o_v_doelvak(mx, w), afstand, (y + h) / hoogte, (mx, my))
+
+
+def nader_blokje(kleur, zicht=None, lopen=True):
+    """Zoek het blokje van 'kleur' (zie_blokje; geef een Zicht mee als je die al hebt, dan wordt niet nog een foto genomen en beslist hij op
+    PRECIES dat resultaat). Ligt het nog te ver (het middelpunt boven het DOELVAK) en recht voor de robot, dan wandelt hij P.NADER_VOORUIT s
+    vooruit (de arm blijft op NADER_ARMHOEK). Daarna kun je een nieuwe foto nemen. Roep eerst naderhouding() aan.
+    Geeft Volg(richting, op_lijn, afstand, onderrand, vooruit): "links"/"midden"/"rechts" (None = niets gezien), of de onderrand binnen de
+    marge van de doellijn ligt, "dicht"/"ver"/None, de onderrand van het kader en hoeveel seconden hij net vooruit liep.
+    lopen=False: alleen kijken en beoordelen, hij loopt niet (bv. om te testen terwijl je het blokje met de hand schuift).
+    Gebruik grijpklaar() om te weten of hij kan grijpen."""
+    z = zicht if zicht is not None else zie_blokje(kleur)
+    if z.vlek is None:
+        return Volg(None, False, None, None)
+    plek = plek_t_o_v_doelvak(z.midden[1], z.w)
+    if lopen and plek == "te ver" and z.richting == "midden":
+        vooruit(P.NADER_VOORUIT)
+        time.sleep(P.NADER_WACHT)
+        return Volg(z.richting, False, z.afstand, z.onderrand, P.NADER_VOORUIT, z.midden)
+    return Volg(z.richting, plek == "op", z.afstand, z.onderrand, 0.0, z.midden)
+
+
+def grijpklaar(stand):
+    """True als hij kan grijpen: het MIDDELPUNT van het blokje ligt in het DOELVAK (stand = uitvoer van nader_blokje; de schuifjes
+    DOELVAK_X/Y/B/H in tabblad Camera > Zoekhouding en zones). Test en naderen gebruiken dezelfde functie."""
+    return bool(stand.op_lijn and stand.richting == "midden")
+
+
+def doelvak(w):
+    """Het DOELVAK als fracties van het beeld (links, boven, rechts, onder), uit de schuifjes DOELVAK_X/Y/B/H (w = zoekinstellingen()).
+    Het blokje ligt goed als zijn MIDDELPUNT erin ligt (grijpklaar)."""
+    return (w["doelvak_x"] - w["doelvak_b"] / 2, w["doelvak_y"] - w["doelvak_h"] / 2,
+            w["doelvak_x"] + w["doelvak_b"] / 2, w["doelvak_y"] + w["doelvak_h"] / 2)
+
+
+def doelvak_hint(stand, kleur, w):
+    """None als het blokje goed ligt (precies dan is grijpklaar(stand) True), anders de hint voor de hand die het blokje legt:
+    "meer naar links", "meer naar rechts", "dichterbij", "verder weg" (of allebei), of "geen <kleur> blokje gezien".
+    'stand' = uitvoer van nader_blokje (lopen=False), w = zoekinstellingen()."""
+    if grijpklaar(stand):
+        return None
+    if stand.richting is None or stand.midden is None:
+        return f"geen {kleur} blokje gezien"
+    hints = []
+    if stand.richting == "links":
+        hints.append("meer naar rechts")    # het blokje ligt links in het beeld
+    elif stand.richting == "rechts":
+        hints.append("meer naar links")
+    plek = plek_t_o_v_doelvak(stand.midden[1], w)
+    if plek != "op":
+        hints.append("dichterbij" if plek == "te ver" else "verder weg")
+    return " en ".join(hints)
+
+
+def doelvak_regel(zicht, stand):
+    """De regel voor OUTPUT bij elk beeld: het middelpunt van het blokje en van het DOELVAK in pixels, het verschil, of het blokje deels
+    in het vak ligt, en de hint ("ligt goed" als grijpklaar)."""
+    hoogte, breedte = zicht.beeld.shape[:2]
+    links, boven, rechts, onder = doelvak(zicht.w)
+    vak = (round((links + rechts) / 2 * breedte), round((boven + onder) / 2 * hoogte))
+    hint = doelvak_hint(stand, zicht.kleur, zicht.w)
+    if stand.midden is None:
+        return f"vak ({vak[0]},{vak[1]}) px | {hint}"
+    blok = (round(stand.midden[0] * breedte), round(stand.midden[1] * hoogte))
+    _, x, y, b, h, _ = zicht.vlek
+    deels = hint is not None and x < rechts * breedte and x + b > links * breedte and y < onder * hoogte and y + h > boven * hoogte
+    return (f"blokje ({blok[0]},{blok[1]}) px | vak ({vak[0]},{vak[1]}) px | verschil ({blok[0] - vak[0]:+d},{blok[1] - vak[1]:+d}) px | "
+            + (hint or "ligt goed") + (" (het blokje ligt deels in het vak, maar het middelpunt nog niet)" if deels else ""))
 
 def stil():
-    """Laat de Bittle stilstaan (kbalance)."""
+    """Laat de Bittle stilstaan (kbalance). Gyro volgens "stilstaan"."""
+    gyro_voor("stilstaan")
     stuur(P.CMD_STIL, P.PAUZE_NA_STOP)
 
 
-def _gang(cmd, seconden):
+def _gang(actie, cmd, seconden):
+    gyro_voor(actie)
     stuur(cmd, max(0.0, float(seconden)))
     stil()
 
 
 def vooruit(seconden):
-    """Wandel 'seconden' seconden vooruit en blijf dan stilstaan."""
-    _gang(P.CMD_VOORUIT, seconden)
+    """Wandel 'seconden' seconden vooruit en blijf dan stilstaan. Gyro volgens "wandelen", daarna "stilstaan"."""
+    _gang("wandelen", P.CMD_VOORUIT, seconden)
 
 
 def draai_links(seconden):
-    """Draai 'seconden' seconden naar links op de plaats en blijf dan stilstaan."""
-    _gang(P.CMD_LINKS, seconden)
+    """Draai 'seconden' seconden naar links op de plaats en blijf dan stilstaan. Gyro volgens "draaien", daarna "stilstaan"."""
+    _gang("draaien", P.CMD_LINKS, seconden)
 
 
 def draai_rechts(seconden):
-    """Draai 'seconden' seconden naar rechts op de plaats en blijf dan stilstaan."""
-    _gang(P.CMD_RECHTS, seconden)
+    """Draai 'seconden' seconden naar rechts op de plaats en blijf dan stilstaan. Gyro volgens "draaien", daarna "stilstaan"."""
+    _gang("draaien", P.CMD_RECHTS, seconden)
 
 
 def _skills():
@@ -146,23 +513,274 @@ def skill(naam, wacht=None):
     stuur("k" + kort, P.SKILL_WACHT if wacht is None else wacht)
 
 
+GRIJP_JOINTS = [P.ARM, P.KLAUW] + list(range(8, 16))   # de nek (joint 0) en de overige joints worden nooit gestuurd
+_VOOR, _ACHTER = (8, 9, 12, 13), (10, 11, 14, 15)   # schouders en knieën van de voor- en achterpoten
+
+
+def grijp_instellingen():
+    """De schuifjes van tabblad Camera > Grijpbeweging, zoals ze nu staan:
+    {zak_voor, zak_achter, klauw_open, klauw_dicht, klauw_snelheid, pauze_onder, zak_snelheid}.
+    Opgeslagen waarden: P.ZAK_EXTRA_VOOR, ZAK_EXTRA_ACHTER, KLAUW_OPEN, KLAUW_DICHT, KLAUW_SNELHEID, PAUZE_ONDER, ZAK_SNELHEID."""
+    return _vraag("/api/grijp")
+
+
+def _zak_frames(frames, w):
+    """Fase 1: de eerste P.ZAK_FRAMES frames van de basisskill, de klauw in elk frame op w['klauw_open']. In het laatste (diepste)
+    frame gaat elke poot-joint extra graden (w['zak_voor'] voor, w['zak_achter'] achter) VERDER van P.GRIJP_STAND weg, naar
+    de kant waar hij in dat frame al heen gaat (schouders omhoog, knieën dieper). Links en rechts krijgen dezelfde waarde."""
+    uit = []
+    for nummer in range(P.ZAK_FRAMES):
+        hoeken = {j: frames[nummer][j] for j in GRIJP_JOINTS}
+        hoeken[P.KLAUW] = w["klauw_open"]
+        if nummer == P.ZAK_FRAMES - 1:
+            for j in range(8, 16):
+                extra = w["zak_voor"] if j in _VOOR else w["zak_achter"]
+                if frames[nummer][j] != P.GRIJP_STAND[j]:
+                    hoeken[j] += extra if frames[nummer][j] > P.GRIJP_STAND[j] else -extra
+        uit.append(hoeken)
+    return uit
+
+
+def _op_frames(frames, w):
+    """Fase 4: de rest van de frames van de basisskill, de klauw in elk frame op w['klauw_dicht']."""
+    return [{**{j: f[j] for j in GRIJP_JOINTS}, P.KLAUW: w["klauw_dicht"]} for f in frames[P.ZAK_FRAMES:]]
+
+
+GRIJP_NAMEN = {1: "arm", 2: "klauw",
+               8: "linkervoor heup", 9: "rechtervoor heup", 10: "rechterachter heup", 11: "linkerachter heup",
+               12: "linkervoor knie", 13: "rechtervoor knie", 14: "rechterachter knie", 15: "linkerachter knie"}   # servo_order in petoi_skills.json
+
+
+def grijp_origineel():
+    """De frames van P.GRIJP_BASIS_SKILL zoals ze in petoi_skills.json staan: lijst van frames, elk 16 hoeken."""
+    lijst = _skills()
+    if P.GRIJP_BASIS_SKILL not in lijst:
+        raise SystemExit(f"Onbekende skill '{P.GRIJP_BASIS_SKILL}' in GRIJP_BASIS_SKILL.")
+    return lijst[P.GRIJP_BASIS_SKILL]["frames"]
+
+
+def grijp_frame_sturen(hoeken, wacht=0.0):
+    """Stuur 1 frame {joint: hoek} naar de Bittle en wacht daarna 'wacht' seconden.
+    Arm en klauw gaan als kort "i"-commando (over Bluetooth mag een tekstcommando maar P.TEKST_MAX tekens zijn). De 8 poten
+    gaan als 1 "#pose"-commando: het paneel stuurt ze als 1 binair pakket, zodat alle poten tegelijk bewegen (zoals het
+    tabblad Robot de skills afspeelt). Opeenvolgende "i"-commando's zouden de poten na elkaar bewegen en hem laten kantelen."""
+    arm = " ".join(f"{j} {hoeken[j]}" for j in (P.ARM, P.KLAUW))
+    stuur(f"i {arm}")
+    poten = " ".join(f"{j} {hoeken[j]}" for j in range(8, 16))
+    stuur(f"#pose {poten}", wacht)
+
+
+def grijp_beweging(manier=None):
+    """De grijpbeweging. manier = P.GRIJP_MANIER ("skill" of "eigen"), tenzij je er een meegeeft.
+    "skill": de originele Petoi-skill P.GRIJP_BASIS_SKILL (kpickD), P.GRIJP_SKILL_DUUR s.
+    "eigen": 4 fases met de frames van die skill uit petoi_skills.json en de instellingen van het tabblad Camera > Grijpbeweging
+    (grijp_instellingen()): 1 zakken (klauw open), 2 klauw dicht (in stapjes), 3 controle (echte klauwhoek), 4 rechtstaan
+    (alleen als het blokje vastzit). Geeft True (blokje vast) of False. Bij "skill" geeft ze None (daar valt niets te controleren)."""
+    manier = manier or P.GRIJP_MANIER
+    if manier == "skill":
+        gyro_voor("grijpen")
+        skill(P.GRIJP_BASIS_SKILL, P.GRIJP_SKILL_DUUR)
+        return None
+    if manier != "eigen":
+        raise SystemExit(f"GRIJP_MANIER moet 'skill' of 'eigen' zijn, niet {manier!r}.")
+    w = grijp_instellingen()
+    grijp_fase_zakken(w)
+    grijp_fase_klauw_dicht(w)
+    return grijp_fase_rechtstaan(w, grijp_fase_controle(w))
+
+
+def _toon_frame(titel, hoeken, bron, uitgebreid):
+    """Print een frame dat gestuurd wordt. uitgebreid: per joint (nummer, naam, hoek; met de hoek uit petoi_skills.json erbij
+    als die anders is) en daaronder het hele frame zoals het in petoi_skills.json staat."""
+    if not uitgebreid:
+        print(f"{titel}: {hoeken}", flush=True)
+        return
+    print(titel, flush=True)
+    for joint, hoek in hoeken.items():
+        verschil = "" if hoek == bron[joint] else f"   <-- petoi_skills.json: {bron[joint]}"
+        print(f"  {joint} {GRIJP_NAMEN[joint]}: {hoek}{verschil}", flush=True)
+    print(f"  petoi_skills.json (16 hoeken): {bron}", flush=True)
+
+
+def grijp_fase_zakken(w, uitgebreid=False):
+    """Fase 1, zakken: klauw open (w['klauw_open']), dan frame 1 t/m P.ZAK_FRAMES van de basisskill met de klauw open en in het
+    laatste frame de extra diepte (w['zak_voor'], w['zak_achter']). w['zak_snelheid'] s tussen de frames."""
+    gyro_voor("grijpen")
+    bron = grijp_origineel()
+    print(f"Fase 1: zakken, klauw open op {w['klauw_open']}, frame 1 t/m {P.ZAK_FRAMES}.", flush=True)
+    stuur(f"i {P.KLAUW} {w['klauw_open']}", P.KLAUW_OPEN_WACHT)   # eerst echt helemaal open, dán pas zakken
+    for nummer, hoeken in enumerate(_zak_frames(bron, w), 1):
+        _toon_frame(f"Frame {nummer}/{len(bron)}", hoeken, bron[nummer - 1], uitgebreid)
+        grijp_frame_sturen(hoeken, w["zak_snelheid"])
+
+
+def grijp_fase_klauw_dicht(w):
+    """Fase 2, klauw dicht: w['pauze_onder'] s stilstaan, dan de klauw in stapjes van P.KLAUW_STAP graden van w['klauw_open']
+    naar w['klauw_dicht'], met w['klauw_snelheid'] graden per seconde."""
+    print(f"Fase 2: {w['pauze_onder']:g} s stilstaan, dan klauw dicht van {w['klauw_open']} naar {w['klauw_dicht']} "
+          f"met {w['klauw_snelheid']} graden per seconde.", flush=True)
+    time.sleep(w["pauze_onder"])
+    hoek, eind = w["klauw_open"], w["klauw_dicht"]
+    tijd = P.KLAUW_STAP / max(w["klauw_snelheid"], 1)
+    while hoek != eind:
+        hoek = min(hoek + P.KLAUW_STAP, eind) if eind > hoek else max(hoek - P.KLAUW_STAP, eind)
+        stuur(f"i {P.KLAUW} {hoek}", tijd)
+
+
+def grijp_fase_controle(w):
+    """Fase 3, controle: de ECHTE klauwhoek lezen (met "fp"; "j" geeft de bevolen hoek en dus altijd 'dicht'). Staat de klauw
+    minstens P.GRIJP_TOLERANTIE graden van w['klauw_dicht'], dan zit er iets tussen. Geeft True (vast) of False."""
+    echt = lees_hoeken("fp")[P.KLAUW_JOINT]
+    vast = abs(echt - w["klauw_dicht"]) >= P.GRIJP_TOLERANTIE
+    print(f"Fase 3: klauw bevolen {w['klauw_dicht']}, echt {echt} -> {'blokje zit vast' if vast else 'niets vast (klauw staat dicht)'}.",
+          flush=True)
+    stuur(f"i {P.KLAUW} {w['klauw_dicht']}")   # lezen maakt de servo's los: dit zet ze weer aan, de klauw blijft dicht
+    return vast
+
+
+def grijp_fase_rechtstaan(w, vast, uitgebreid=False, opgetild=False):
+    """Fase 4, rechtstaan: zit het blokje vast, dan de rest van de frames van de basisskill met de klauw op w['klauw_dicht']
+    (w['zak_snelheid'] s tussen de frames) en True. Zit het niet vast: klauw open, rechtstaan (kup) en False.
+    opgetild=True: frame ZAK_FRAMES + 1 t/m + OPTIL_FRAMES is al gestuurd (grijp_fase_optillen), dan alleen de laatste frames."""
+    if not vast:
+        print("Fase 4: niets vast: klauw open en rechtstaan.", flush=True)
+        stuur(f"i {P.KLAUW} {w['klauw_open']}", P.GRIJP_PAUZE)
+        rechtstaan()
+        return False
+    bron = grijp_origineel()
+    eerste = P.ZAK_FRAMES + 1 + (P.OPTIL_FRAMES if opgetild else 0)
+    print(f"Fase 4: blokje vast, frame {eerste} t/m {len(bron)} met de klauw dicht op {w['klauw_dicht']}.", flush=True)
+    for nummer, hoeken in enumerate(_op_frames(bron, w)[eerste - P.ZAK_FRAMES - 1:], eerste):
+        _toon_frame(f"Frame {nummer}/{len(bron)}", hoeken, bron[nummer - 1], uitgebreid)
+        grijp_frame_sturen(hoeken, w["zak_snelheid"])
+    return True
+
+
+# ------------------------------------------------------------------ naar voren schuiven en optillen (grijpen.py)
+def _met_voor(hoeken, graden):
+    """Kopie van het frame met de schouders van ALLE vier de poten (joints 8-11) 'graden' verzet, links en rechts gelijk."""
+    return {j: hoek + (graden if j in (8, 9, 10, 11) else 0) for j, hoek in hoeken.items()}
+
+
+def _schuif(basis, van, naar, duur, tekst, klauw=None):
+    """Glijd in stapjes van P.NAAR_VOOR_TIK s (zacht starten en stoppen) de schouders van 'basis' (frame {joint: hoek}) van 'van' naar 'naar'
+    graden extra. Alleen de poten gaan, als 1 #pose per stapje (alle poten tegelijk); de arm blijft staan.
+    klauw = een hoek: die gaat in elk stapje mee in hetzelfde #pose-pakket (8 poten + klauw = 9 joints, het maximum over Bluetooth), zodat een
+    open klauw tijdens het schuiven open blijft. None = de klauw wordt niet gestuurd."""
+    stappen = max(1, round(duur / P.NAAR_VOOR_TIK))
+    print(f"{tekst}: schouders {van:+d} -> {naar:+d} graden in {duur:g} s ({stappen} stapjes)"
+          + ("" if klauw is None else f", klauw blijft op {klauw}"), flush=True)
+    for nummer in range(1, stappen + 1):
+        graden = van + (naar - van) * _zacht(nummer / stappen)
+        poten = _met_voor({j: basis[j] for j in range(8, 16)}, round(graden))
+        paren = " ".join(f"{j} {poten[j]}" for j in range(8, 16)) + ("" if klauw is None else f" {P.KLAUW} {klauw}")
+        stuur("#pose " + paren, duur / stappen)
+
+
+def grijp_fase_naar_voor(w):
+    """Na het zakken (frame 3, klauw open) en vóór de klauw dichtgaat: het lichaam schuift 0,5-1 cm naar voren doordat de schouders van voor-
+    en achterpoten (joints 8-11) w['naar_voor'] graden in dezelfde richting gaan, links en rechts gelijk (een lichte voorwaartse leun, geen
+    wandelen). Duur w['naar_voor_duur'] s. 0 graden = niets doen. Geeft het aantal graden."""
+    graden = int(w["naar_voor"])
+    if graden:
+        gyro_voor("grijpen")
+        basis = _zak_frames(grijp_origineel(), w)[-1]
+        _schuif(basis, 0, graden, w["naar_voor_duur"], "Fase 1b: naar voren schuiven", klauw=w["klauw_open"])   # klauw blijft helemaal open
+    return graden
+
+
+def grijp_fase_optillen(w, uitgebreid=False):
+    """Na het dichtknijpen: de frames ZAK_FRAMES + 1 t/m + P.OPTIL_FRAMES van de basisskill (pickD frame 4: de arm een stukje omhoog), de klauw
+    dicht, de schouders nog steeds w['naar_voor'] graden naar voren. Hierna volgt de camera-controle."""
+    bron = grijp_origineel()
+    print(f"Fase 3a: optillen, frame {P.ZAK_FRAMES + 1} t/m {P.ZAK_FRAMES + P.OPTIL_FRAMES}.", flush=True)
+    for nummer, hoeken in enumerate(_op_frames(bron, w)[:P.OPTIL_FRAMES], P.ZAK_FRAMES + 1):
+        hoeken = _met_voor(hoeken, int(w["naar_voor"]))
+        _toon_frame(f"Frame {nummer}/{len(bron)}", hoeken, bron[nummer - 1], uitgebreid)
+        grijp_frame_sturen(hoeken, w["zak_snelheid"])
+
+
+def grijp_fase_neer(w):
+    """Een poging mislukt en er is nog een over: de arm terug naar het laagste frame (ZAK_FRAMES), klauw open, de schouders blijven naar voren."""
+    hoeken = _met_voor(_zak_frames(grijp_origineel(), w)[-1], int(w["naar_voor"]))
+    print(f"Terug naar de grijphouding (frame {P.ZAK_FRAMES}), klauw open op {w['klauw_open']}.", flush=True)
+    grijp_frame_sturen(hoeken, w["zak_snelheid"])
+
+
+def grijp_fase_terug(w):
+    """Na het optillen en de controle: de schouders weer terug naar de normale houding (zelfde duur als het naar voren schuiven), zodat het
+    rechtstaan niet met een sprong begint. 0 graden = niets doen."""
+    graden = int(w["naar_voor"])
+    if graden:
+        basis = _op_frames(grijp_origineel(), w)[P.OPTIL_FRAMES - 1]
+        _schuif(basis, graden, 0, w["naar_voor_duur"], "Terug naar de normale houding")
+    return graden
+
+
 def zitten():
-    """Laat de Bittle zitten."""
+    """Laat de Bittle zitten. Gyro volgens "legen"."""
+    gyro_voor("legen")
     skill(P.ZIT_SKILL, P.ZIT_WACHT)
 
 
 # ------------------------------------------------------------------ lezen
-def lees_hoeken():
-    """De 16 servohoeken (lijst, index = servonummer), zoals de Bittle ze meldt na P.HOEKEN_CMD."""
+def _lees_een_keer(cmd):
+    """Stuur 'cmd' en wacht P.HOEKEN_WACHT s op de hoeken; de lijst van 16, of None als er geen antwoord kwam."""
     voor = _vraag("/api/robot/joints")["n"]
-    stuur(P.HOEKEN_CMD)
+    stuur(cmd)
     einde = time.time() + P.HOEKEN_WACHT
     while time.time() < einde:
         nu = _vraag("/api/robot/joints")
         if nu["n"] > voor:
             return nu["angles"]
         time.sleep(0.1)
-    raise SystemExit(f"De Bittle antwoordde niet op '{P.HOEKEN_CMD}' binnen {P.HOEKEN_WACHT:g} s.")
+    return None
+
+
+def lees_hoeken(cmd=None, terugval=None):
+    """De 16 servohoeken (lijst, index = servonummer), zoals de Bittle ze meldt na P.HOEKEN_CMD ("j": de laatst bevolen
+    hoeken). cmd="fp" geeft de ECHTE hoeken (de Robot-tab leest ze met "f" en vraagt ze dan met "j").
+    Zonder 'terugval' stopt het script als de Bittle niet antwoordt (binnen P.HOEKEN_WACHT s).
+    Met 'terugval' (True, of een dict {joint: hoek} die erbovenop komt) stopt het NOOIT: eerst wachten tot de wachtrij van het paneel leeg is
+    (op 'j' antwoordt de Bittle pas na alle commando's die er nog voor staan), dan lezen, bij geen antwoord 1 keer opnieuw, en daarna
+    een waarschuwing en de laatst gestuurde hoeken (laatste_hoek, 0 voor wat nog niet gestuurd is) met de hoeken uit de dict erover."""
+    cmd = cmd or P.HOEKEN_CMD
+    if terugval is None:
+        hoeken = _lees_een_keer(cmd)
+        if hoeken is None:
+            raise SystemExit(f"De Bittle antwoordde niet op '{cmd}' binnen {P.HOEKEN_WACHT:g} s.")
+        return hoeken
+    try:
+        wacht_klaar()
+    except SystemExit as fout:
+        print(f"  Waarschuwing: de wachtrij is nog niet leeg ({fout}); toch '{cmd}' proberen.", flush=True)
+    for poging in (1, 2):
+        hoeken = _lees_een_keer(cmd)
+        if hoeken is not None:
+            return hoeken
+        print(f"  Geen antwoord van de Bittle op '{cmd}' binnen {P.HOEKEN_WACHT:g} s (poging {poging}/2)"
+              + ("; nog een keer." if poging == 1 else "."), flush=True)
+    lijst = [LAATSTE_HOEK.get(joint, 0) for joint in range(16)]
+    for joint, hoek in (terugval.items() if isinstance(terugval, dict) else []):
+        lijst[joint] = hoek
+    print(f"  Waarschuwing: geen antwoord op '{cmd}'. Het script gaat door met de laatst gestuurde hoeken (arm {lijst[P.ARM]}).", flush=True)
+    return lijst
+
+
+def ruw_antwoord(cmd, wacht=None):
+    """Stuur 'cmd', wacht 'wacht' s (standaard P.KLAUW_F_STROOM) en geef de RUWE tekst terug die de Bittle in die tijd
+    terugstuurde (alles wat het tabblad Robot ontving, ongewijzigd, in de volgorde van ontvangst). Bv. na "f" de kopregel
+    "0 1 2 ..." en de rijen servohoeken, of na "j" de lijst. Let op: "f" start een stroom die pas stopt bij het volgende
+    commando (stuur daarna bv. "i 2 <hoek>", zoals archive/v1/arm.py deed)."""
+    voor = _vraag("/api/robot/rx")["last"]
+    stuur(cmd)
+    time.sleep(P.KLAUW_F_STROOM if wacht is None else wacht)
+    return "".join(stuk["text"] for stuk in _vraag(f"/api/robot/rx?after={voor}")["pieces"])
+
+
+def verbinding():
+    """Hoe het tabblad Robot met de Bittle verbonden is: "ble", "serial" (of "test"/None)."""
+    return _vraag("/api/main").get("transport")
 
 
 def klauwhoek():
@@ -231,10 +849,20 @@ def kleurgrenzen():
 
 def zoekinstellingen():
     """Alle schuifjes van het blok Zoekhouding en zones, zoals ze nu staan:
-    {arm, zone, scheiding, min_ver, min_dicht, soepeler, erode, dilateer, ver_erode, masker}.
-    Opgeslagen waarden: P.ZOEK_ARMHOEK, KIJKZONE, ZONE_SCHEIDING, MIN_OPPERVLAK_VER, MIN_OPPERVLAK_DICHT, VER_SOEPELER,
-    RUIS_ERODE, RUIS_DILATEER, RUIS_VER_ERODE, MASKER_TOON."""
+    {arm, nader_arm, zone, scheiding, min_ver, min_dicht, soepeler, erode, dilateer, ver_erode, masker, doellijn, doellijn_marge, doelvak_x, doelvak_y, doelvak_b, doelvak_h}.
+    Opgeslagen waarden: P.ZOEK_ARMHOEK, NADER_ARMHOEK, KIJKZONE, ZONE_SCHEIDING, MIN_OPPERVLAK_VER, MIN_OPPERVLAK_DICHT, VER_SOEPELER,
+    RUIS_ERODE, RUIS_DILATEER, RUIS_VER_ERODE, MASKER_TOON, DOELLIJN, DOELLIJN_MARGE."""
     return _vraag("/api/zoek")
+
+
+def zoek_instellen(**waarden):
+    """Zet 1 of meer schuifjes van tabblad Camera > Zoekhouding en zones, bv. zoek_instellen(doellijn=0.77). De rest blijft zoals het is.
+    Het tabblad ververst zichzelf; Opslaan zet ze in parameters.py. Geeft alle waarden."""
+    nu = zoekinstellingen()
+    onbekend = [naam for naam in waarden if naam not in nu]
+    if onbekend:
+        raise SystemExit(f"Onbekend schuifje: {', '.join(onbekend)}. Kies uit: {', '.join(nu)}.")
+    return _vraag("/api/zoek", {"values": {**nu, **waarden}})
 
 
 def kijkzone():

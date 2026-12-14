@@ -112,11 +112,14 @@ class RobotRelay:
         self.lock = threading.Lock()
         self.commands = []          # [(number, command)]
         self.next = 1
+        self.done = 0               # highest command number the Robot tab has written to the robot (it asks for the next ones with `after`)
         self.connected = False
         self.transport = None
+        self.gyro = None            # True/False: the robot's gyro (balance assistance) is on/off now, as the Robot tab reports it
         self.last_poll = 0.0
         self.camera = None          # {'host', 'stream', 'control'} while the Camera tab is connected
         self.joints = {'n': 0, 'angles': None}   # the latest 16 servo angles the robot reported (n counts the reports)
+        self.rx, self.rx_next = [], 0            # [(number, raw text)] the robot sent back, newest 300
 
     def report_joints(self, angles):
         if not isinstance(angles, list) or len(angles) != 16 or not all(isinstance(a, int) and not isinstance(a, bool) for a in angles):
@@ -124,6 +127,21 @@ class RobotRelay:
         with self.lock:
             self.joints = {'n': self.joints['n'] + 1, 'angles': angles}
             return self.joints
+
+    def report_rx(self, text):
+        """Raw text the Bittle sent back (the Robot tab passes on every piece), so a script can show what really came back."""
+        if not isinstance(text, str):
+            raise ValueError('Expected the raw text of the reply.')
+        with self.lock:
+            self.rx_next += 1
+            self.rx.append((self.rx_next, text[:2000]))
+            del self.rx[:-300]
+            return {'n': self.rx_next}
+
+    def take_rx(self, after):
+        """The raw pieces after number `after`: ([{n, text}], number of the last piece)."""
+        with self.lock:
+            return [{'n': n, 'text': t} for n, t in self.rx if n > after], self.rx_next
 
     def send(self, command):
         command = str(command).strip()
@@ -140,17 +158,27 @@ class RobotRelay:
         """Commands after the given number; the Robot tab calls this as it polls."""
         with self.lock:
             self.last_poll = time.monotonic()
+            self.done = max(self.done, min(after, self.next - 1))   # the tab asks for what follows only after it wrote everything up to `after`
             return [{'n': n, 'command': c} for n, c in self.commands if n > after], self.next - 1
 
-    def report(self, connected, transport=None):
+    def queue(self):
+        """{sent, done}: number of the last command a script sent and of the last one the Robot tab has written to the robot.
+        Equal = nothing is waiting any more (robot.wacht_klaar)."""
+        with self.lock:
+            return {'sent': self.next - 1, 'done': self.done}
+
+    def report(self, connected, transport=None, gyro=None):
+        """The Robot tab says whether it is connected and whether the robot's gyro is on now (True/False; None = unknown)."""
         with self.lock:
             self.connected, self.transport, self.last_poll = bool(connected), transport, time.monotonic()
+            self.gyro = gyro if isinstance(gyro, bool) else None
 
     def status(self):
         with self.lock:
             open_tab = time.monotonic() - self.last_poll < ROBOT_SEEN_S
             return {'robot_tab_open': open_tab, 'robot_connected': open_tab and self.connected,
-                    'transport': self.transport if open_tab else None, 'camera': self.camera}
+                    'transport': self.transport if open_tab else None, 'camera': self.camera,
+                    'gyro': self.gyro if open_tab and self.connected else None}
 
 
 class MainScript:

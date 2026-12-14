@@ -20,8 +20,7 @@ BAUD = 115200
 TOON_COMMANDOS = False      # True = elk commando naar de Bittle printen
 STEM_UIT = True             # bij elke verbinding "XAd" sturen: de Bittle reageert niet meer op spraakcommando's
                             # (weer aanzetten kan met "XAc" in de seriele monitor of de Petoi-app)
-BALANS_UIT = True           # auto-balance (gyroscoop) UIT tijdens elk script: minder trillen/wiebelen.
-                            # Gebeurt bij het verbinden ('G'), en bij het afsluiten gaat hij weer aan.
+# De gyro (auto-balance) staat per handeling aan of uit: zie GYRO_PER_ACTIE bij GANG.
 
 # ============================================================ CAMERA
 # De XIAO ESP32S3 Sense draait het voorbeeld "CameraWebServer" (Arduino) en zit op hetzelfde wifi.
@@ -29,7 +28,7 @@ BALANS_UIT = True           # auto-balance (gyroscoop) UIT tijdens elk script: m
 CAMERA_BRON = "http://172.20.10.12:81/stream"   # XIAO op de iPhone-hotspot. Android: "http://10.83.213.103:81/stream". 0 = webcam pc
 CAMERA_VAST_ZETTEN = False   # witbalans en belichting van de XIAO vastzetten (stabielere kleuren)
 CAMERA_RESOLUTIE = 6        # XIAO framesize (zoals in het tabblad Camera): 6 = QVGA 320x240, 8 = CIF 400x296, 10 = VGA 640x480, 11 = SVGA 800x600
-CAMERA_INSTELLINGEN = {"brightness": 0, "ae_level": 0, "aec": 1, "aec_value": 490, "contrast": 1, "saturation": 1, "awb": 1, "framesize": 6, "quality": 10}   # tabblad Camera > Opslaan
+CAMERA_INSTELLINGEN = {"brightness": 0, "ae_level": 0, "aec": 1, "aec_value": 490, "contrast": -1, "saturation": 1, "awb": 1, "framesize": 6, "quality": 10}   # tabblad Camera > Opslaan
                             # Namen zoals de firmware: brightness, contrast, saturation (-2..2), ae_level (-2..2),
                             # aec (0/1 auto-belichting), aec_value (0..1200), awb (0/1 auto-witbalans)
 TOON_BEELD = True           # venster met het camerabeeld + wat de robot ziet
@@ -44,7 +43,14 @@ CMD_RECHTS = "kvtR"         # (A)
 CMD_STIL = "kbalance"       # (A) stilstaan
 CMD_RECHT = "kup"           # rechtstaan
 CMD_RUST = "d"              # servo's uit (op het einde)
-PAUZE_NA_STOP = 0.5         # (V) stabiel staan na elke beweging
+TEKST_MAX = 19              # (A) langste tekstcommando over Bluetooth (1 BLE-pakket van 20 bytes, met regeleinde); langer wordt geweigerd
+# Gyro per handeling (True = gyro aan, False = uit). robot.py zet de juiste stand voor elke handeling, alleen als die anders is dan nu.
+# Uit bij wandelen, draaien en grijpen (anders wiebelt hij), aan bij stilstaan en bij de zwaai naar het bakje (anders valt hij om).
+# Afstellen: tabblad Robot > Gyro per handeling > Opslaan.
+GYRO_PER_ACTIE = {"wandelen": False, "draaien": False, "grijpen": False, "stilstaan": True, "rondkijken": True, "naar_bakje": True, "legen": False}   # tabblad Robot > Gyro per handeling > Opslaan
+GYRO_AAN_CMD, GYRO_UIT_CMD = "gB", "gb"   # (A) firmware: gB = gyro aan, gb = gyro uit (vaste stand, geen wisselknop)
+GYRO_WISSEL_PAUZE = 0.3     # (V) s wachten nadat de gyro is gewisseld
+PAUZE_NA_STOP = 0.5       # (V) stabiel staan na elke beweging
 WACHT_NA_KUP = 2.0          # (V) s wachten tot hij rechtstaat na "kup" (test_paneel.py)
 SKILL_WACHT = 2.0           # (V) s wachten na skill(naam) tot de skill klaar is (skill(naam, wacht=...) kan anders)
 ZIT_SKILL = "sit"           # (A) Petoi-skill voor zitten (naam in petoi_skills.json)
@@ -52,7 +58,7 @@ ZIT_WACHT = 2.0             # (V) s wachten tot hij zit
 
 # ============================================================ PANEEL (robot.py)
 PANEEL_TIMEOUT = 15         # (V) s wachten op een antwoord van het paneel
-HOEKEN_WACHT = 3.0          # (V) s wachten op het antwoord van de Bittle na "j" (lees_hoeken)
+HOEKEN_WACHT = 6.0          # (V) s wachten op het antwoord van de Bittle na "j" (lees_hoeken); met terugval=True 2 pogingen
 HOEKEN_CMD = "j"            # (A) "j" = laatst bevolen hoeken. "f" = echte servohoeken (moet je dan zelf met "j" afsluiten)
 KLAUW_JOINT = 2             # (A) joint van de klauw in de hoekenlijst
 VRAAG_POLL = 0.3            # (V) s tussen het kijken of het antwoord getypt is
@@ -131,6 +137,8 @@ CAMERA_BEELDHOEK = 60       # (M) graden van links naar rechts in beeld
 # Vaste zoekhouding (robot.zoekhouding()): rechtstaan, arm op ZOEK_ARMHOEK, camera kijkt schuin naar de mat vóór hem.
 # Afstellen: tabblad Camera > Zoekhouding (schuifjes) > Opslaan.
 ZOEK_ARMHOEK = 3   # tabblad Camera > Zoekhouding en zones > Opslaan
+# Naderhouding (robot.naderhouding()): rechtstaan, arm lager dan ZOEK_ARMHOEK: de camera kijkt schuin naar beneden en een blokje vlak voor de klauw is nog in beeld.
+NADER_ARMHOEK = -21   # tabblad Camera > Zoekhouding en zones > Opslaan
 KIJKZONE = 1.0   # tabblad Camera > Zoekhouding en zones > Opslaan
 KIJKZONE_LIJN_KLEUR = (0, 212, 255)   # BGR, geel: de lijn van de kijkzone op het beeld
 # Twee zones binnen de kijkzone: VER (bovenaan, onzeker = hint) en DICHT (onderaan, zeker).
@@ -161,12 +169,12 @@ KIJK_TIJDENS_WANDELEN = True  # (A) stoppen zodra hij onderweg iets ziet
 NADER_DRAAI = 10            # (V) graden per draaistapje
 NADER_STAP = 0.05           # (V) m per stapje vooruit
 NADER_MAX_TIJD = 60         # (V) s, daarna opgeven
-GRIJP_POGINGEN = 2          # (A) max 2 keer opnieuw proberen na een mislukte greep
+GRIJP_POGINGEN = 2   # tabblad Camera > Grijpbeweging > Opslaan
 
 # ============================================================ ARM (uit zoek_en_grijp_rood_v3: neem jullie afgestelde waarden over!)
 NEK, ARM, KLAUW = 0, 1, 2   # joints: nek wordt nooit gestuurd
-KLAUW_OPEN = 40             # (M) joint 2
-KLAUW_DICHT = 0             # (M)
+KLAUW_OPEN = 40   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUW_DICHT = 0   # tabblad Camera > Grijpbeweging > Opslaan
 ARM_OMLAAG = -40            # (M) joint 1: grijpen
 ARM_BOVEN_BLOK = ARM_OMLAAG + 10   # (M) joint 1: eerst tot net BOVEN het blokje zakken, daar de klauw openen
 ARM_ZAK_SNELHEID = 60       # (V) graden/s: het laatste stuk traag naar het blokje toe
@@ -174,6 +182,65 @@ ARM_ZAK_SNELHEID = 60       # (V) graden/s: het laatste stuk traag naar het blok
 GRIJP_METHODE = "arm"      
 GRIJP_SKILL = "kpickF"      # (M) "kpickF" = voor de arm, "kpickD" = onder de arm, "khunt" = snel grijpen
 GRIJP_SKILL_DUUR = 5.0      # (M) s wachten tot de skill helemaal klaar is
+# Eigen, instelbare grijpbeweging (robot.grijp_beweging): de frames van GRIJP_BASIS_SKILL in 4 fases (poten als 1 "#pose").
+# Afstellen met grijpen/grijp_afstellen.py: tabblad Camera > Grijpbeweging (schuifjes) > Opslaan.
+GRIJP_MANIER = "skill"      # (A) "skill" = de originele Petoi-skill GRIJP_BASIS_SKILL (kpickD), "eigen" = de aangepaste versie hieronder
+GRIJP_BASIS_SKILL = "pickD" # (A) skill uit petoi_skills.json waar de eigen beweging van afgeleid is (en die bij "skill" gespeeld wordt)
+# De eigen beweging heeft 4 fases: zakken (frame 1 t/m ZAK_FRAMES van de basisskill, klauw open), klauw dicht (in stapjes), controle
+# (echte klauwhoek), rechtstaan (de rest van de frames, klauw dicht). KLAUW_OPEN en KLAUW_DICHT staan bij de arm hierboven.
+# Schuifjes (tabblad Camera > Grijpbeweging > Opslaan) zetten deze waarden en KLAUW_OPEN, KLAUW_DICHT:
+ZAK_EXTRA_VOOR = 10   # tabblad Camera > Grijpbeweging > Opslaan
+ZAK_EXTRA_ACHTER = 0   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUW_SNELHEID = 20   # tabblad Camera > Grijpbeweging > Opslaan
+PAUZE_ONDER = 0.5   # tabblad Camera > Grijpbeweging > Opslaan
+GRIJP_NAAR_VOOR = 5   # tabblad Camera > Grijpbeweging > Opslaan
+GRIJP_NAAR_VOOR_DUUR = 0.5   # tabblad Camera > Grijpbeweging > Opslaan
+ZAK_SNELHEID = 0.6   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUW_VAST_MARGE = 8   # tabblad Camera > Grijpbeweging > Opslaan
+# grijpen/grijpen.py: blijft de klauw na het dichtknijpen MEER dan KLAUW_VAST_MARGE graden boven KLAUW_DICHT open staan, dan zit er een
+# blokje tussen. GRIJP_POGINGEN = hoeveel keer hij in totaal probeert te sluiten voor hij opgeeft (2 = 1 poging + 1 herkansing).
+KLAUW_CONTROLE = "camera"   # (A) hoe grijpen/grijpen.py controleert of het blokje vastzit: "camera" = foto onderaan na het dichtknijpen: staat de
+                            #     kleur van het blokje in de KLAUWZONE (minstens KLAUW_MIN_OPPERVLAK pixels), dan zit het vast.
+                            #     "servo" = de echte klauwhoek lezen met f (werkt niet op onze Bittle, staat dus uit)
+# KLAUWZONE: de rechthoek in het beeld waar een vastgeklemd blokje te zien is (fracties van het beeld: 0 = links/boven, 1 = rechts/onder).
+# Afstellen: grijpen/grijpen.py > "a" (klauwzone afstellen) en tabblad Camera > Grijpbeweging (schuifjes) > Opslaan.
+KLAUWZONE_LINKS = 0.3   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUWZONE_BOVEN = 0.5   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUWZONE_RECHTS = 0.7   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUWZONE_ONDER = 0.95   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUW_MIN_OPPERVLAK = 300   # tabblad Camera > Grijpbeweging > Opslaan
+# Blokje benaderen (grijpen/blokje_volgen.py, robot.nader_blokje). De arm blijft op NADER_ARMHOEK (lager kan hij niet): de plek van het blokje in het beeld is de afstand.
+# DOELLIJN: de hoogte in het beeld (0 = boven, 1 = onder) waarop de onderrand van het blokje ligt als het goed voor de klauw ligt. Alles met "Opslaan" staat als schuifje in tabblad Camera > Zoekhouding en zones.
+DOELLIJN = 0.76   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELLIJN_MARGE = 0.03   # tabblad Camera > Zoekhouding en zones > Opslaan
+# DOELLIJN en DOELLIJN_MARGE zijn OUD en worden niet meer gebruikt: het DOELVAK vervangt ze. Het blokje ligt goed (robot.grijpklaar,
+# robot.nader_blokje, grijpen.py) als het MIDDELPUNT van het blokje in het DOELVAK ligt. X/Y = midden van het vak, B/H = breedte en hoogte
+# (fracties van het beeld; 0 = links/boven, 1 = rechts/onder). Instellen met de schuifjes of leren met grijpen.py modus "d".
+DOELVAK_X = 0.61   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_Y = 0.69   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_B = 0.3   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_H = 0.12   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_LEER_POGINGEN = 8    # (V) pogingen in de leermodus van grijpen.py (typ k om eerder te stoppen)
+DOELVAK_LEER_MARGE = 0.03    # (V) bij het leren komt dit (fractie van het beeld) rondom de gelukte posities erbij
+DOELVAK_LEER_MIN = 0.06      # (V) het geleerde vak is nooit kleiner dan dit (breedte en hoogte, fractie van het beeld)
+NADER_VOORUIT = 0.5       # (V) s vooruit wandelen als het blokje nog te ver ligt, dan een nieuwe foto
+NADER_WACHT = 0.5         # (V) s wachten na het stilstaan voor de foto (de camera wiebelt nog)
+VOLG_STABIEL = 4           # (V) zoveel beelden na elkaar op de doellijn = het blokje ligt goed (afstellen)
+VOLG_MAX_TIJD = 30         # (V) s, daarna geeft het afstellen op
+DOELLIJN_KLEUR = (255, 128, 0)   # BGR, blauw: de doellijn op het beeld
+KLAUWZONE_KLEUR_OK, KLAUWZONE_KLEUR_FOUT = (0, 200, 0), (0, 0, 255)   # BGR: kader van de KLAUWZONE als er wel / niet een blokje in zit
+KLAUW_CONTROLE_WACHT = 0.5  # (V) s wachten na het dichtknijpen, voor "f" gestuurd wordt
+KLAUW_F_STROOM = 1.0        # (V) s alle regels verzamelen na "f" (kopregel "0 1 2 ..." en rijen servohoeken, zoals archive/v1/arm.py: 0,8 s)
+KLAUW_RUW_TONEN = True     # (V) bij "servo": het ruwe antwoord van de Bittle op f tonen in OUTPUT (kopregel en rijen)
+GRIJP_TEST_POGINGEN = 10   # (V) pogingen met een blokje in de testmodus van grijpen/grijpen.py
+GRIJP_TEST_MIN_VAST = 9     # (V) zoveel van die pogingen moeten het blokje vasthouden
+OPTIL_FRAMES = 1           # (A) frames van de basisskill na het zakken die alleen de arm optillen (pickD: frame 4); daarna komt de controle, dan het rechtstaan
+NAAR_VOOR_TIK = 0.05        # (V) s tussen twee stapjes van het naar voren schuiven (zacht starten en stoppen)
+ZAK_FRAMES = 3            # (A) zoveel frames van de basisskill zijn het zakken (pickD: frame 1 t/m 3); de rest is het rechtstaan
+KLAUW_STAP = 2              # (V) graden per stapje als de klauw dichtgaat (tijd per stapje = KLAUW_STAP / KLAUW_SNELHEID)
+GRIJP_SKILLS_TEST = ["pick", "pickF", "pickD", "put", "putF", "putD"]   # (V) skills die grijpen/grijp_skills.py één voor één toont
+                            # (meer testen? zet er bv. "hunt", "toss", "tossF", "tossD" bij)
+GRIJP_SKILLS_WACHT = 6.0    # (M) s wachten tot een skill uit GRIJP_SKILLS_TEST klaar is
 # Door de voorpoten gaan bij het grijpen (de arm komt niet laag genoeg als hij rechtstaat)
 GRIJP_BUIG_FACTOR = 0.6     # (M) 0 = niet buigen, 1 = volledig "buttUp" (voor laag, achter hoog). Te hoog? -> 0.6, 0.7 ...
 GRIJP_BUIG_POSE = {8: 90, 9: 90, 10: 45, 11: 45, 12: -60, 13: -60, 14: 5, 15: 5}   # Petoi "buttUp" (joints 8-15)
@@ -181,6 +248,7 @@ GRIJP_STAND = {j: 30 for j in range(8, 16)}   # poten als hij gewoon staat ("bal
 GRIJP_BUIG_DUUR = 1.5       # (V) s om te buigen en weer recht te komen
 GRIJP_ALLEEN_ALS_VAST = False  # (A) alleen naar achter zwaaien als de klauw-check zegt dat er iets vast zit
 ARM_BOVEN_MARGE = 15        # (V) klauw gaat open zoveel graden boven de grondhoek
+KLAUW_OPEN_WACHT = 1.0        # (V) s wachten nadat de klauw open is gegaan, vóór het zakken begint (de klauw moet er helemaal open zijn)
 GRIJP_PAUZE = 0.4           # (V) s pauze tussen klauw open / arm naar voor / klauw dicht (niet tegelijk)
 # Beweging NAAR VOOR met open klauw op de grond (na het zakken, voor de klauw dicht gaat).
 # Verschil t.o.v. de kameel-houding: "poten" = {joint: graden erbij}, "arm" = graden erbij.
@@ -191,18 +259,41 @@ GRIJP_STAP_DUUR = 0.8       # (V) s voor de beweging naar voor
 # Naar voor door te WANDELEN (met open klauw), daarna weer knielen. 0 = niet wandelen, dan GRIJP_STAP.
 GRIJP_WANDEL_CMD = "kwkF"   # (A) gewone wandelgang
 GRIJP_WANDEL_TIJD = 0.6     # (M) s wandelen: verder = groter, minder = kleiner
-GRIJP_GYRO_UIT = False      # (M) gyroscoop uit tijdens het buigen (anders wiebelt hij heen en weer)
-GYRO_SCHAKEL = "G"          # Petoi-commando dat de gyroscoop aan/uit schakelt (wisselt telkens)
 # Kameel-houding + grondhoek van de arm, afgesteld met grijp_afstellen.py (wint van de waarden hierboven)
 # (bestand: GRIJP_POSE_BESTAND, onderaan)
 ARM_RUST = -25              # (M)zoekstand = camerahoek
-ARM_ACHTER = 180            # (M) boven het bakje
+ARM_ACHTER = 180   # tabblad Camera > Grijpbeweging > Opslaan
+# grijpen/naar_bakje.py: elke zwaai (arm omhoog, arm terug) is 1 q-commando van de firmware met zachte start en stop; ZWAAI_DUUR s per zwaai, de rest rekent de code zelf uit.
+ZWAAI_DUUR = 0.7   # tabblad Camera > Grijpbeweging > Opslaan
+KLAUW_LOS = 40   # tabblad Camera > Grijpbeweging > Opslaan
+PAUZE_BOVEN_BAKJE = 1.0   # tabblad Camera > Grijpbeweging > Opslaan
+KLAAR_NAZET = 0.15          # (V) s na de bevestiging dat de Bittle het laatste commando heeft, voor de servo's (robot.wacht_klaar)
+KLAAR_TIMEOUT = 5.0         # (V) s wachten op die bevestiging voor het script stopt met een melding
+# grijpen/naar_bakje.py probeert eerst de taakwachtrij van de firmware (q): de Bittle doet zelf de timing. Werkt dat niet, dan tussenstappen vanuit Python.
+Q_MAX_TEKENS = 120         # (A) langste q-commando in tekens (het paneel neemt 120 per commando); langere reeksen worden in stukken gestuurd
+Q_TOLERANTIE = 6           # (V) graden: zo dicht bij ARM_ACHTER na de q-reeks telt als 'q werkt'
+GEBRUIK_Q = False           # (A) naar_bakje: True = eerst de taakwachtrij q proberen. False = altijd de terugval (q liet de arm op 78 graden stoppen)
+ZWAAI_MAX_SNELHEID = 100      # (V) graden per seconde: sneller dan dit kan de arm met het blokje niet; een zwaai duurt minstens afstand / dit (180 graden = 1,8 s). Anders gaat de klauw open voor de arm boven is
+ZWAAI_MARGE = 0.5            # (V) s extra wachten na een zwaai voor de volgende fase begint (en voor de controle van de armhoek)
+KLAUW_WACHT = 1.0           # (V) s wachten na klauw open en klauw dicht (in het q-commando)
+Q_CONTROLE_HERHAAL = 1.0    # (V) s extra wachten en de armhoek nog eens lezen voor het script besluit dat q niet werkt
+ARM_ZWAAI_TIK = 0.08       # (V) terugval zonder q: seconden tussen twee hoeken
+BAKJE_TEST_POGINGEN = 5     # (V) keer dat de testmodus van naar_bakje.py een blokje in het bakje laat vallen
 ARM_SNELHEID = 200          # (V) graden per seconde, zacht starten en stoppen
 ARM_TIK = 0.02              # elke 0,02 s een nieuwe hoek sturen
 CAMERA_BLIND_NA = 0.5       # (A) camera pas 0,5 s na "arm in rust" weer vertrouwen
 
 # ============================================================ BAKJE EN STAPELS
 BAKJE_MAX = 4               # (M) zoveel blokjes passen in het bakje
+BAKJE_LEEG_NA = 3           # (V) tijdelijk, tot de balans is opgelost: na zoveel blokjes in het bakje maak je het met de hand leeg
+KLAUW_HOUD = "wiebel"         # (A) gemeten met modus k: eenmalig/herhalen/pose gingen na 9-11 s dicht, wiebel hield 32 s. Zo hoe een open klauw open blijft tijdens het wachten: eenmalig / herhalen / wiebel / pose (zoek de beste met grijpen.py modus k)
+KLAUW_HOUD_METHODEN = ("eenmalig", "herhalen", "wiebel", "pose")   # (V) de manieren die modus k probeert
+KLAUW_WIEBEL = 4             # (V) graden: bij "wiebel" gaat de klauw om en om naar KLAUW_OPEN en KLAUW_OPEN min dit
+KLAUW_TEST_TIJD = 30          # (V) s: zo lang kijk je in modus k per manier of de klauw open blijft
+KLAUW_VERNIEUW = 0.5         # (V) s: zolang grijpen.py wacht met een open klauw (doelvak leren/testen) stuurt het elke zoveel seconden opnieuw 'klauw open'
+DOELVAK_STABIEL = 3         # (V) zoveel beelden na elkaar moet het blokje in het DOELVAK liggen voor "Goed, druk Enter"
+DOELVAK_MAX_TIJD = 60       # (V) s zoeken naar een goede plek; daarna mag je toch grijpen
+GRIJP_BAKJE_TEST_POGINGEN = 10  # OUD, niet meer gebruikt: grijpen_naar_bakje.py gebruikt nu GRIJP_TEST_POGINGEN, net als grijpen.py modus t
 STAPEL_EERSTE = 0.20        # (V) plek 1 = 20 cm van de linkerhoek (plek 4 dan 20 cm van rechts)
 STAPEL_AFSTAND = 0.20       # (V) elke volgende plek 20 cm verder naar rechts
 LEGEN_AFSTAND = 0.18        # (M) midden van de Bittle zoveel onder de bovenrand bij het legen
