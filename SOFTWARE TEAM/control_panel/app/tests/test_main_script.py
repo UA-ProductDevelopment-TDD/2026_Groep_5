@@ -92,7 +92,8 @@ class EndpointTest(unittest.TestCase):
         with mock.patch('server.httpx.get', return_value=reply) as get:
             photo = self.c.get('/api/camera/photo')
         # The single-photo address of the CameraWebServer firmware is /capture on port 80 (app_httpd.cpp).
-        get.assert_called_once_with('http://172.20.10.12/capture', timeout=8)
+        get.assert_called_once()
+        self.assertRegex(get.call_args.args[0], r'^http://172\.20\.10\.12/capture\?_=\d+$')   # with a cache-buster
         self.assertEqual((photo.status_code, photo.content, photo.headers['content-type']), (200, jpeg, 'image/jpeg'))
         self.c.post('/api/camera/connected', json={'address': None})
         self.assertIsNone(self.c.get('/api/main').json()['camera'])

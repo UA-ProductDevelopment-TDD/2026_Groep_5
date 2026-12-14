@@ -67,14 +67,18 @@ def teken(z, marge):
     return uit
 
 
-def draai_naar_blokje(kleur):
+def draai_naar_blokje(kleur, kijk=None, bewogen=None):
     """Draai op de plaats tot het blokje van 'kleur' in de middenzone ligt. De robot moet al in zoekhouding staan.
-    True = in het midden; False = kwijt, of na DRAAI_MAX_POGINGEN nog niet in het midden."""
+    True = in het midden; False = kwijt, of na DRAAI_MAX_POGINGEN nog niet in het midden.
+    Voor naderen.py: kijk(kleur) neemt het beeld in plaats van robot.zie_blokje en mag None geven (nog geen betrouwbaar beeld: dan
+    geeft deze functie None terug, zonder te bewegen); bewogen() wordt na elke draai aangeroepen."""
     robot.gyro_voor("stilstaan")
     pogingen = kwijt = 0
     while True:
         w = robot.draai_instellingen()
-        z = robot.zie_blokje(kleur)
+        z = (kijk or robot.zie_blokje)(kleur)
+        if z is None:
+            return None
         robot.toon_live(teken(z, w["marge"]))
         kant = richting(z, w["marge"])
         if kant is None:
@@ -98,6 +102,8 @@ def draai_naar_blokje(kleur):
         print(f"Draai {pogingen}/{w['pogingen']}: {w['stap']:g} s naar {kant}.", flush=True)
         (robot.draai_links if kant == "links" else robot.draai_rechts)(w["stap"])
         robot.stuur(f"i {P.ARM} {z.w['arm']}", P.NADER_WACHT)   # kbalance zet de arm op 0: terug op de zoekhoek
+        if bewogen:
+            bewogen()
 
 
 def toon_nu(kleur):

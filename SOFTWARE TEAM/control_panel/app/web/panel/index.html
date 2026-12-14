@@ -89,6 +89,20 @@
         <button type="button" id="legenSave">Opslaan</button>
         <span id="legenStatus" class="status"></span>
       </div>
+      <div id="naderBlok" class="legen-blok" hidden>
+        <label>NADEREN_MANIER <select id="nader-manier"><option value="doorlopend">doorlopend</option><option value="stapjes">stapjes</option></select></label>
+        <label>STOP_LIJN <input type="range" id="nader-stop_lijn" min="0.2" max="0.95" step="0.01"> <output id="naderWaarde-stop_lijn"></output></label>
+        <label>STOP_VOORUITKIJK <input type="range" id="nader-vooruitkijk" min="0" max="5" step="0.5"> <output id="naderWaarde-vooruitkijk"></output></label>
+        <label>ACHTERUIT_STAP_S <input type="range" id="nader-achteruit" min="0.05" max="0.6" step="0.01"> <output id="naderWaarde-achteruit"></output></label>
+        <label>VOORUIT_STAP_S <input type="range" id="nader-stap" min="0.2" max="1.5" step="0.05"> <output id="naderWaarde-stap"></output></label>
+        <label>VOORUIT_STAP_KLEIN_S <input type="range" id="nader-klein" min="0.05" max="0.6" step="0.01"> <output id="naderWaarde-klein"></output></label>
+        <label>VOORUIT_STAP_MIN_S <input type="range" id="nader-stap_min" min="0.03" max="0.4" step="0.01"> <output id="naderWaarde-stap_min"></output></label>
+        <label>DRAAI_STAP_MIN_S <input type="range" id="nader-draai_min" min="0.03" max="0.4" step="0.01"> <output id="naderWaarde-draai_min"></output></label>
+        <label>NA_BEWEGING_WACHT <input type="range" id="nader-wacht" min="0" max="2" step="0.05"> <output id="naderWaarde-wacht"></output></label>
+        <label>NADEREN_MAX_SECONDEN <input type="range" id="nader-max" min="10" max="300" step="5"> <output id="naderWaarde-max"></output></label>
+        <button type="button" id="naderSave">Opslaan</button>
+        <span id="naderStatus" class="status"></span>
+      </div>
       <div id="draaiBlok" class="legen-blok" hidden>
         <label>DRAAI_STAP_S <input type="range" id="draai-stap" min="0.1" max="1.5" step="0.05"> <output id="draaiWaarde-stap"></output></label>
         <label>MIDDEN_MARGE <input type="range" id="draai-marge" min="0.05" max="0.4" step="0.01"> <output id="draaiWaarde-marge"></output></label>

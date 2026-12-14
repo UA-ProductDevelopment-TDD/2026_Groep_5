@@ -4,6 +4,7 @@ import json
 import math
 import os
 import threading
+import time
 import uuid
 import zipfile
 import xml.etree.ElementTree as ET
@@ -29,6 +30,7 @@ import grijpzone
 import gyro_acties
 import legenzone
 import draaizone
+import naderzone
 from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
 
@@ -1087,6 +1089,28 @@ def draai_opslaan(body: dict):
     return draai_live.save()
 
 
+nader_live = naderzone.Live()
+
+
+@app.get('/api/nader')
+def nader_get():
+    """The walking steps and time limit the sliders show now (robot.naderen_instellingen())."""
+    return nader_live.get()
+
+
+@app.post('/api/nader')
+def nader_set(body: dict):
+    """Set the values; zoeken/naderen.py uses them for its next step."""
+    return nader_live.set(body.get('values'))
+
+
+@app.post('/api/nader/opslaan')
+def nader_opslaan(body: dict):
+    """The Naderen Opslaan button: write these values into parameters.py."""
+    nader_live.set(body.get('values'))
+    return nader_live.save()
+
+
 @app.post('/api/camera/connected')
 def camera_connected(body: dict):
     """The Camera tab says which camera it shows (or none), so scripts take their photos from the same one."""
@@ -1124,7 +1148,7 @@ def camera_control(body: dict):
 def camera_photo():
     if not relay.camera:
         raise ValueError('The camera is not connected. Open the Camera tab and press Connect first.')
-    url = relay.camera['control'] + '/capture'
+    url = relay.camera['control'] + f'/capture?_={time.time_ns()}'   # cache-buster: never an old answer from a cache
     try:
         reply = httpx.get(url, timeout=8)
         reply.raise_for_status()

@@ -40,6 +40,7 @@ CMD_VOORUIT = "kwkF"        # (A) wandelen, niet kruipen
                             # (en kalibreer daarna opnieuw).
 CMD_LINKS = "kvtL"          # (A) draaien op de plaats
 CMD_RECHTS = "kvtR"         # (A)
+CMD_ACHTERUIT = "kbkF"      # (V) recht achteruit wandelen (de tegenhanger van kwkF; de knop "Back" van tabblad Robot stuurt kbk)
 CMD_STIL = "kbalance"       # (A) stilstaan
 CMD_RECHT = "kup"           # rechtstaan
 CMD_RUST = "d"              # servo's uit (op het einde)
@@ -103,7 +104,7 @@ KLEUR_RUIS_KERNEL = 3      # (V) pixels: kleine vlekjes in het masker wegpoetsen
 KADER_DIKTE = 2             # (V) pixels: dikte van het kader om een gevonden blokje
 KADER_KLEUREN = {"rood": (0, 0, 255), "blauw": (255, 0, 0), "geel": (0, 255, 255), "groen": (0, 200, 0)}   # BGR, enkel voor het kader
 MIN_DEEL = 0.002            # vlekjes kleiner dan 0,2% van het beeld negeren (ruis)
-MIDDEN_MARGE = 0.15         # (V) blokje is "midden" binnen +-15% van de beeldbreedte (zoek_blokje: rond het beeldmidden; draai_naar_blokje: rond DOELVAK_X)
+MIDDEN_MARGE = 0.15   # tabblad Python scripts > Draaien > Opslaan
 # Grijppositie (M): waar het blokje in beeld staat als het precies onder de klauw ligt.
 # 0 = bovenkant beeld, 1 = onderkant. Meten: blokje met de hand onder de klauw leggen en
 # in kleur_blokjes.py aflezen. Tot dan: oppervlak-regel uit zoek_en_grijp (6% van het beeld).
@@ -165,11 +166,35 @@ KIJK_PAUZE = 0.3            # (A) zo lang stilstaan per kijkrichting
 STAP = 0.50                 # max stuk in 1 keer vooruit
 KIJK_TIJDENS_WANDELEN = True  # (A) stoppen zodra hij onderweg iets ziet
 # zoeken/draai_naar_blokje.py: de middenzone is DOELVAK_X +- MIDDEN_MARGE. Schuifjes: tabblad Python scripts > zoeken/draai_naar_blokje.py.
-DRAAI_STAP_S = 0.4   # (M) s draaien per stapje
-DRAAI_MAX_POGINGEN = 12   # (V) zo vaak draaien, daarna False
+DRAAI_STAP_S = 0.2   # tabblad Python scripts > Draaien > Opslaan
+DRAAI_MAX_POGINGEN = 12   # tabblad Python scripts > Draaien > Opslaan
 DRAAI_KWIJT_BEELDEN = 3     # (V) zoveel beelden na elkaar niets gezien = kwijt
 
 # ============================================================ NADEREN
+# zoeken/naderen.py. Schuifjes: tabblad Python scripts > zoeken/naderen.py.
+VOORUIT_STAP_S = 0.3   # tabblad Python scripts > Naderen > Opslaan
+VOORUIT_STAP_KLEIN_S = 0.14   # tabblad Python scripts > Naderen > Opslaan
+NADEREN_MAX_SECONDEN = 150   # tabblad Python scripts > Naderen > Opslaan
+ACHTERUIT_STAP_S = 0.2   # tabblad Python scripts > Naderen > Opslaan
+NA_BEWEGING_WACHT = 0.4   # tabblad Python scripts > Naderen > Opslaan
+VOORUIT_STAP_MIN_S = 0.1   # tabblad Python scripts > Naderen > Opslaan
+DRAAI_STAP_MIN_S = 0.05   # tabblad Python scripts > Naderen > Opslaan
+NADEREN_MIDDEN_MARGE_MIN = 0.08   # (V) toegelaten zijafwijking vlak voor het DOELVAK (fractie van de breedte); ver weg MIDDEN_MARGE
+NADEREN_ZELFDE_PIXELS = 8   # (V) 2 beelden komen overeen als het middelpunt van het blokje hooguit zoveel pixels verschilt
+NADEREN_BEELDEN_MAX = 6   # (V) zoveel beelden proberen om er 2 gelijke na elkaar te krijgen, dan opnieuw (nog niet bewegen)
+# Doorlopend wandelen (NADEREN_MANIER = "doorlopend"): wandelen en bijsturen zonder te stoppen tot het blokje voorbij STOP_LIJN komt.
+NADEREN_MANIER = 'doorlopend'   # tabblad Python scripts > Naderen > Opslaan
+STOP_LIJN = 0.45   # tabblad Python scripts > Naderen > Opslaan
+STOP_VOORUITKIJK = 2.0   # tabblad Python scripts > Naderen > Opslaan
+NADEREN_DICHTBIJ_Y = 0.45   # (M) laatst gezien op deze hoogte of lager in de zoekhouding en dan weg = te dichtbij, niet kwijt
+NADEREN_ACHTERUIT_MAX = 4   # (V) zo vaak een stapje achteruit om een te dichtbij blokje weer te zien
+STOP_LIJN_KLEUR = (0, 140, 255)   # BGR, oranje: de stoplijn op het beeld
+CMD_BOCHT_LINKS = "kwkL"   # (V) wandelen met een bocht naar links (voor een Bittle met arm bestaat ook kwkArmL)
+CMD_BOCHT_RECHTS = "kwkR"  # (V) wandelen met een bocht naar rechts
+NADEREN_BOCHT_MIN_S = 0.5   # (V) s minstens in dezelfde gang blijven voor hij weer van gang wisselt
+NADEREN_WAAKHOND_S = 1.5   # (V) s zonder nieuw beeld tijdens het doorlopen: stilstaan (hij wandelt nooit blind door)
+NADEREN_ZOEKDRAAIEN = 3   # (V) zo vaak bijdraaien naar de laatste kant als hij het blokje na het doorlopen niet terugvindt
+# grijpen/blokje_volgen.py:
 NADER_DRAAI = 10            # (V) graden per draaistapje
 NADER_STAP = 0.05           # (V) m per stapje vooruit
 NADER_MAX_TIJD = 60         # (V) s, daarna opgeven

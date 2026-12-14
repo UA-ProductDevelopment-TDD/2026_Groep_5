@@ -26,6 +26,9 @@ Bewegen
   doelvak_regel(zicht, stand)     regel voor OUTPUT: middelpunt van blokje en vak in pixels, verschil en hint
   stil()                kbalance (stilstaan)
   vooruit(seconden)     wandelen, daarna stil()
+  achteruit(seconden)   achteruit wandelen, daarna stil()
+  start_lopen(cmd) / stop_lopen()   doorlopend wandelen en bijsturen (naderen.py)
+  naderen_instellingen()  schuifjes van zoeken/naderen.py (stapjes, maximale tijd)
   draai_links(seconden) draaien op de plaats, daarna stil()
   draai_rechts(seconden)
   zitten()              de Petoi-skill uit parameters.ZIT_SKILL
@@ -324,13 +327,16 @@ def zoekhouding():
     stuur(f"i {P.ARM} {hoek}", P.ZOEK_ARM_WACHT)
 
 
-def kijkhouding(klauw_open=False):
+def kijkhouding(klauw_open=False, klauw_dicht=False):
     """Alleen de arm naar NADER_ARMHOEK (zoals naderhouding(), maar zonder kup): voor een robot die al recht staat. De camera kijkt dan
     zoals vlak voor het grijpen. klauw_open=True: de klauw gaat eerst open (KLAUW_OPEN van de schuifjes), zodat je ziet waar het blokje
-    tussen de klauw moet liggen."""
-    gyro_voor("grijpen" if klauw_open else "rondkijken")   # open klauw: gyro uit zoals bij het grijpen, anders trekt de balans de klauw dicht
+    tussen de klauw moet liggen. klauw_dicht=True: de klauw gaat dicht en de gyro staat zoals bij het grijpen, zodat de houding
+    dezelfde is als waarmee het DOELVAK is afgesteld (naderen.py en de testmodus van grijpen.py)."""
+    gyro_voor("grijpen" if klauw_open or klauw_dicht else "rondkijken")   # open klauw: gyro uit, anders trekt de balans de klauw dicht
     if klauw_open:
         stuur(f"i {P.KLAUW} {grijp_instellingen()['klauw_open']}", P.KLAUW_OPEN_WACHT)
+    elif klauw_dicht:
+        stuur(f"i {P.KLAUW} {grijp_instellingen()['klauw_dicht']}", P.GRIJP_PAUZE)
     hoek = _vraag('/api/zoek')['nader_arm']
     stuur(f"i {P.ARM} {hoek}", P.ZOEK_ARM_WACHT)
 
@@ -486,6 +492,24 @@ def _gang(actie, cmd, seconden):
 def vooruit(seconden):
     """Wandel 'seconden' seconden vooruit en blijf dan stilstaan. Gyro volgens "wandelen", daarna "stilstaan"."""
     _gang("wandelen", P.CMD_VOORUIT, seconden)
+
+
+def achteruit(seconden):
+    """Wandel 'seconden' seconden achteruit en blijf dan stilstaan. Gyro volgens "wandelen", daarna "stilstaan"."""
+    _gang("wandelen", P.CMD_ACHTERUIT, seconden)
+
+
+def start_lopen(cmd):
+    """Begin een gang (of ga over op een andere) en kom meteen terug: hij blijft wandelen tot stop_lopen() of een ander commando.
+    Zet eerst zelf de gyro (gyro_voor("wandelen")), eenmalig: hier niet, want dat kost tijd bij elke bocht."""
+    stuur(cmd)
+
+
+def stop_lopen():
+    """Stop het doorlopend wandelen: EERST kbalance (zonder op de gyro te wachten), dan de gyro zoals bij "stilstaan"."""
+    stuur(P.CMD_STIL)
+    gyro_voor("stilstaan")
+    time.sleep(P.PAUZE_NA_STOP)
 
 
 def draai_links(seconden):
@@ -729,6 +753,13 @@ def draai_instellingen():
     """De schuifjes van zoeken/draai_naar_blokje.py zoals ze nu in het paneel staan: {stap, marge, pogingen}.
     Opgeslagen waarden: P.DRAAI_STAP_S, MIDDEN_MARGE, DRAAI_MAX_POGINGEN."""
     return _vraag("/api/draai")
+
+
+def naderen_instellingen():
+    """De schuifjes van zoeken/naderen.py zoals ze nu in het paneel staan: {manier, stop_lijn, vooruitkijk, achteruit, stap, klein, max, wacht, stap_min, draai_min}.
+    Opgeslagen waarden: P.NADEREN_MANIER, STOP_LIJN, STOP_VOORUITKIJK, ACHTERUIT_STAP_S, VOORUIT_STAP_S, VOORUIT_STAP_KLEIN_S, NADEREN_MAX_SECONDEN, NA_BEWEGING_WACHT,
+    VOORUIT_STAP_MIN_S, DRAAI_STAP_MIN_S."""
+    return _vraag("/api/nader")
 
 
 def zitten():

@@ -31,7 +31,8 @@ Vijf modi (▶ Run, daarna typ je t, a, d, v of k):
      met de DOELVAK-schuifjes verschuiven) en drukt Enter, hij onthoudt de plek (middelpunt en grootte in het beeld). Dan kies je: grijpen om te
      testen ("Gelukt? j/n") of niet bewegen ("Is dit een goede plek? j/n"). Na DOELVAK_LEER_POGINGEN pogingen (of k) zet hij het DOELVAK (DOELVAK_X/Y/B/H) rond de gelukte plekken en
      stelt dat voor als schuifjes; klik daarna in het paneel op Opslaan. Het blokje ligt "goed" als het MIDDELPUNT in het doelvak ligt.
-  t  testen: kleur kiezen, GRIJP_TEST_POGINGEN keer leg_blokje_in_doelvak(kleur) (arm naar de kijkhouding, live beeld met het DOELVAK:
+  t  testen: kleur kiezen, GRIJP_TEST_POGINGEN keer leg_blokje_in_doelvak(kleur) (arm naar de kijkhouding met DICHTE klauw, die pas
+     opengaat als het zakken begint; live beeld met het DOELVAK:
      rood + hint zolang het middelpunt van het blokje niet in het vak ligt, groen als het goed ligt, dan "Goed, druk Enter"; OUTPUT toont
      bij elk beeld de middelpunten in pixels en de hint), dan grijpen(kleur); het telt hoe vaak
      het blokje vastzat. Daarna één poging zonder blokje: grijpen() moet False geven en de klauw moet open staan.
@@ -223,10 +224,10 @@ def teken_doelvak(z, goed):
     return uit
 
 
-def kijk_doelvak(kleur):
-    """1 foto: (zicht, stand, hint). hint is None als het MIDDELPUNT van het blokje in het DOELVAK ligt (= robot.grijpklaar), anders de tekst.
-    Het live beeld wordt ververst en OUTPUT krijgt bij ELK beeld een regel (robot.doelvak_regel)."""
-    z = robot.zie_blokje(kleur)
+def kijk_doelvak(kleur, z=None):
+    """1 foto (of het Zicht z dat je al hebt): (zicht, stand, hint). hint is None als het MIDDELPUNT van het blokje in het DOELVAK ligt
+    (= robot.grijpklaar), anders de tekst. Het live beeld wordt ververst en OUTPUT krijgt bij ELK beeld een regel (robot.doelvak_regel)."""
+    z = z if z is not None else robot.zie_blokje(kleur)
     stand = robot.nader_blokje(kleur, z, lopen=False)
     hint = robot.doelvak_hint(stand, kleur, z.w)
     robot.toon_live(teken_doelvak(z, hint is None))
@@ -303,23 +304,20 @@ def leg_blokje_in_doelvak(kleur):
     """Hulp voor het testen: de arm naar de kijkhouding (NADER_ARMHOEK, de camera kijkt zoals vlak voor het grijpen), live beeld met het
     DOELVAK (dezelfde voorwaarde als robot.grijpklaar, dus ook dezelfde plek als bij het naderen). Goed = het MIDDELPUNT van het blokje ligt
     in het vak. Bij elk beeld staat in OUTPUT het middelpunt van het blokje en van het vak in pixels met een hint; het kader is rood tot het
-    DOELVAK_STABIEL beelden na elkaar goed ligt, dan vraagt hij "Goed, druk Enter"."""
+    DOELVAK_STABIEL beelden na elkaar goed ligt, dan vraagt hij "Goed, druk Enter". De klauw blijft hier DICHT: hij gaat pas open als
+    grijpen() begint te zakken."""
     robot.controleer(robot=True, camera=True)
-    robot.kijkhouding(klauw_open=True)
-    houd = klauw_open_houden()   # de klauw blijft open tot hij gaat grijpen
+    robot.kijkhouding(klauw_dicht=True)
     print(f"Leg een {kleur} blokje zo dat het middelpunt in het doelvak ligt (het kader wordt groen).", flush=True)
     stabiel, einde, hint = 0, robot.time.time() + P.DOELVAK_MAX_TIJD, None
     while stabiel < P.DOELVAK_STABIEL and robot.time.time() < einde:
         _, _, hint = kijk_doelvak(kleur)
         stabiel = stabiel + 1 if hint is None else 0
-        houd()
         robot.time.sleep(P.VRAAG_POLL)
     if stabiel >= P.DOELVAK_STABIEL:
-        robot.vraag("Goed, druk Enter", tussendoor=houd)
+        robot.vraag("Goed, druk Enter")
     else:
-        robot.vraag(f"Nog niet goed na {P.DOELVAK_MAX_TIJD} s ({hint}). Druk Enter om toch te grijpen", tussendoor=houd)
-    if houd.aantal():
-        print(f"  (de klauw is {houd.aantal()} keer opnieuw open gezet terwijl je wachtte)", flush=True)
+        robot.vraag(f"Nog niet goed na {P.DOELVAK_MAX_TIJD} s ({hint}). Druk Enter om toch te grijpen")
 
 
 def doelvak_leren():

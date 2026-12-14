@@ -11,7 +11,7 @@ Een ontbrekend antwoord van de Bittle laat het script nooit stoppen: naar_bakje(
 en gaat door.
 
 Testmodus (▶ Run): PRECIES de testmodus van grijpen.py (modus t): dezelfde kleurvraag, dezelfde regel "Controle: ...", GRIJP_TEST_POGINGEN
-keer grijpen.leg_blokje_in_doelvak(kleur) (arm naar de kijkhouding met open klauw, live beeld met het doelvak, "Goed, druk Enter") en dan
+keer grijpen.leg_blokje_in_doelvak(kleur) (arm naar de kijkhouding met dichte klauw,live beeld met het doelvak, "Goed, druk Enter") en dan
 grijpen(kleur) met dezelfde instellingen. Het enige verschil: lukt het grijpen, dan volgt naar_bakje() en de vraag "In het bakje? j/n"
 (in plaats van "Haal het blokje uit de klauw"). Zodra er BAKJE_LEEG_NA blokjes in het bakje zitten, vraagt het om het bakje met de hand leeg
 te maken (voorlopig, tot de balans opgelost is); daarna gaat de teller terug naar 0. Op het einde: hoeveel keer het lukte.

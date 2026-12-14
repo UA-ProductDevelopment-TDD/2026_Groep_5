@@ -28,7 +28,8 @@ function refreshButtons() {
 function describe() {
   const script = chosen();
   $('legenBlok').hidden = script?.id !== 'legen/legen.py';
-  $('draaiBlok').hidden = script?.id !== 'zoeken/draai_naar_blokje.py';
+  $('naderBlok').hidden = script?.id !== 'zoeken/naderen.py';
+  $('draaiBlok').hidden = !['zoeken/draai_naar_blokje.py', 'zoeken/naderen.py'].includes(script?.id);
   $('scriptPath').textContent = script
     ? `SOFTWARE TEAM/robot_scripts/${script.id}   ·   NODIG: ${script.needs.join(', ') || 'niets'}` : '';
   $('scriptDoc').textContent = script ? (script.doc || '(dit script heeft geen docstring)') : 'Geen scripts gevonden in robot_scripts.';

@@ -19,6 +19,7 @@ import grijpzone
 import gyro_acties
 import legenzone
 import draaizone
+import naderzone
 import main_script
 
 PANEL = engine.ROOT / 'web' / 'panel'
@@ -592,6 +593,338 @@ class DraaiTest(unittest.TestCase):
         for key in draaizone.FIELDS:
             low, high = draaizone.RANGES[key]
             self.assertIn(f'id="draai-{key}" min="{low:g}" max="{high:g}"', page)
+            self.assertIn(f'{key}: v =>', script)
+
+
+class NaderTest(unittest.TestCase):
+    """zoeken/naderen.py with a fake panel and faked pictures, and the saved slider values."""
+
+    W = {'stap': 0.5, 'klein': 0.3, 'max': 60, 'wacht': 0.4, 'stap_min': 0.1, 'draai_min': 0.1, 'manier': 'stapjes',
+         'stop_lijn': 0.65, 'vooruitkijk': 0, 'achteruit': 0.2}
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        root = naderzone.PARAMETERS.parent
+        sys.path.insert(0, str(root))
+        try:
+            import robot
+            cls.robot = robot
+            spec = importlib.util.spec_from_file_location('nader_script', root / 'zoeken' / 'naderen.py')
+            cls.script = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.script)
+        finally:
+            del sys.path[0]
+
+    def zicht(self, seen, x=0.6, y=0.5, afstand='dicht'):
+        import numpy
+        vlek = ('rood', 0, 0, 10, 10, afstand) if seen else None
+        w = {'doelvak_x': 0.6, 'doelvak_y': 0.7, 'doelvak_b': 0.3, 'doelvak_h': 0.12, 'arm': 7}
+        richting = self.robot.richting_t_o_v_doelvak(x, w) if seen else None
+        return self.robot.Zicht('rood', numpy.zeros((240, 320, 3), numpy.uint8), w, {}, [], vlek, richting,
+                                afstand if seen else None, None, (x, y) if seen else None)
+
+    def place(self, place):
+        """A brick in the looking posture: a name, (x, y), or None (not seen)."""
+        named = {'goed': (0.6, 0.7), 'ver': (0.6, 0.4), 'voorbij': (0.6, 0.9), 'links': (0.2, 0.7)}
+        return self.zicht(False) if place is None else self.zicht(True, *named.get(place, place))
+
+    def fake_vraag(self, sent, w=None):
+        def vraag(pad, data=None):
+            answers = {'/api/nader': dict(w or self.W), '/api/gyro': dict(gyro_acties.DEFAULT),
+                       '/api/zoek': {'arm': 7, 'nader_arm': -21}, '/api/grijp': {'klauw_open': 40, 'klauw_dicht': 0},
+                       '/api/draai': {'stap': 0.4, 'marge': 0.15, 'pogingen': 12}}
+            if pad in answers:
+                return answers[pad]
+            sent.append(data['command'])
+            return {'n': len(sent)}
+        return vraag
+
+    def run_nader(self, far=('dicht',), near=(), turned=True, w=None):
+        """naderen() with these zones in the search posture and these places in the looking posture: (result, commands).
+        self.stappen gets every movement with its duration."""
+        sent, self.stappen = [], []
+        robot, script = self.robot, self.script
+        far_seen, near_seen = iter(far), iter(near)
+
+        def kijk(kleur):
+            posture = [c for c in sent if c in (f'i {robot.P.ARM} 7', f'i {robot.P.ARM} -21')][-1:]
+            z = self.place(next(near_seen)) if posture == [f'i {robot.P.ARM} -21'] else self.zicht(True, afstand=next(far_seen))
+            script._laatste['z'] = z
+            return z
+
+        def noted(name, move):
+            def run(seconds):
+                self.stappen.append((name, round(seconds, 3)))
+                move(seconds)
+            return run
+        moves = {'vooruit': 'voor', 'achteruit': 'achter', 'draai_links': 'links', 'draai_rechts': 'rechts'}
+        patches = [mock.patch.object(robot, naam, noted(kort, getattr(robot, naam))) for naam, kort in moves.items()]
+        for patch in patches:
+            patch.start()
+        try:
+            with mock.patch.object(robot, '_vraag', self.fake_vraag(sent, w)), mock.patch.object(robot.time, 'sleep', lambda s: None), \
+                    mock.patch.object(robot, 'toon_live', lambda beeld: None), mock.patch.object(script, '_kijk', kijk), \
+                    mock.patch.object(script.draai_naar_blokje, 'draai_naar_blokje',
+                                      lambda kleur, kijk, bewogen: turned and bool(kijk(kleur))), \
+                    mock.patch.object(script.grijpen, 'teken_doelvak', lambda z, goed: z.beeld):
+                return script.naderen('rood'), sent
+        finally:
+            for patch in patches:
+                patch.stop()
+
+    def moves(self):
+        return [name for name, _ in self.stappen]
+
+    def good(self):
+        return ['goed'] * self.robot.P.DOELVAK_STABIEL
+
+    def test_big_steps_while_far_and_the_arm_goes_back(self):
+        P = self.robot.P
+        result, sent = self.run_nader(far=('ver', 'ver', 'dicht'), near=self.good())
+        self.assertTrue(result)
+        self.assertEqual(self.stappen, [('voor', 0.5), ('voor', 0.5)])
+        for i, command in enumerate(sent):
+            if command == P.CMD_VOORUIT:
+                self.assertEqual(sent[i + 1:i + 4], [P.GYRO_AAN_CMD, P.CMD_STIL, f'i {P.ARM} 7'])
+
+    def test_the_claw_is_never_opened(self):
+        P = self.robot.P
+        result, sent = self.run_nader(far=('ver', 'dicht'), near=['links', 'ver', *self.good()])
+        self.assertTrue(result)
+        claw = [c for c in sent if c.startswith(f'i {P.KLAUW} ')]
+        self.assertEqual(set(claw), {f'i {P.KLAUW} 0'})
+
+    def test_smaller_moves_the_closer_it_gets(self):
+        result, _ = self.run_nader(near=[(0.6, 0.1), (0.6, 0.4), (0.6, 0.62), (0.9, 0.1), (0.9, 0.7), *self.good()])
+        self.assertTrue(result)
+        self.assertEqual(self.moves(), ['voor', 'voor', 'voor', 'rechts', 'rechts'])
+        forward, turns = [s for _, s in self.stappen[:3]], [s for _, s in self.stappen[3:]]
+        self.assertTrue(0.3 >= forward[0] > forward[1] > forward[2] >= 0.1, forward)
+        self.assertTrue(0.4 >= turns[0] > turns[1] == 0.1, turns)
+
+    def test_centres_more_strictly_close_by(self):
+        # 0.71 is inside the DOELVAK (0.45 to 0.75), but too far off right in front of it; far away it is fine.
+        result, _ = self.run_nader(near=[(0.71, 0.7), *self.good()])
+        self.assertTrue(result)
+        self.assertEqual(self.moves(), ['rechts'])
+        result, _ = self.run_nader(near=[(0.71, 0.05), *self.good()])
+        self.assertEqual(self.moves(), ['voor'])
+
+    def test_small_moves_until_it_is_in_the_box(self):
+        result, _ = self.run_nader(near=['links', 'ver', 'voorbij', *self.good()])
+        self.assertTrue(result)
+        self.assertEqual(self.moves(), ['links', 'voor', 'achter'])
+
+    def test_out_of_view_after_a_step_forward_steps_back(self):
+        result, _ = self.run_nader(near=['ver', None, *self.good()])
+        self.assertTrue(result)
+        self.assertEqual(self.moves(), ['voor', 'achter'])
+
+    def test_not_yet_visible_takes_a_small_step_from_the_search_posture(self):
+        missed = [None] * self.robot.P.DRAAI_KWIJT_BEELDEN
+        result, _ = self.run_nader(far=('dicht', 'dicht', 'dicht'), near=[*missed, *self.good()])
+        self.assertTrue(result)
+        self.assertEqual(self.stappen, [('voor', 0.3)])
+
+    def test_lost_in_the_close_zone(self):
+        missed = [None] * self.robot.P.DRAAI_KWIJT_BEELDEN
+        with mock.patch.object(self.robot.P, 'NADEREN_ZOEKDRAAIEN', 0):   # searching has its own tests
+            self.assertFalse(self.run_nader(near=['links', *missed])[0])
+
+    def test_false_when_turning_fails_or_the_time_is_up(self):
+        self.assertFalse(self.run_nader(turned=False)[0])
+        result, _ = self.run_nader(w={**self.W, 'max': 0})
+        self.assertFalse(result)
+        self.assertFalse(self.stappen)
+
+    def look(self, *places):
+        """_kijk() with the camera showing these places: (its answer, pictures taken, pictures thrown away, waits)."""
+        robot, script = self.robot, self.script
+        seen, taken, thrown, waits = iter(places), [], [], []
+
+        def zie(kleur):
+            taken.append(1)
+            return self.place(next(seen))
+        script._laatste['stil'] = 100.0
+        with mock.patch.object(robot, '_vraag', self.fake_vraag([])), mock.patch.object(robot, 'zie_blokje', zie), \
+                mock.patch.object(robot, 'foto', lambda bewaar=None: thrown.append(1)), \
+                mock.patch.object(script.time, 'sleep', waits.append), mock.patch.object(script.time, 'time', lambda: 100.1):
+            return script._kijk('rood'), len(taken), len(thrown), waits
+
+    def test_waits_throws_one_away_and_wants_two_equal_pictures(self):
+        z, taken, thrown, waits = self.look((0.6, 0.5), (0.61, 0.5))     # 3 pixels apart
+        self.assertEqual((z.midden, taken, thrown), ((0.61, 0.5), 2, 1))
+        self.assertAlmostEqual(waits[0], 0.3)                            # 0.4 s after stopping, 0.1 s already gone
+        z, taken, _, _ = self.look((0.3, 0.5), (0.5, 0.5), None, (0.6, 0.5), (0.6, 0.5))
+        self.assertEqual((z.midden, taken), ((0.6, 0.5), 5))
+
+    def test_no_answer_while_the_pictures_keep_moving(self):
+        places = [(0.1 * i, 0.5) for i in range(self.robot.P.NADEREN_BEELDEN_MAX)]
+        self.assertIsNone(self.look(*places)[0])
+
+    def test_turning_does_not_move_without_a_steady_picture(self):
+        sent = []
+        with mock.patch.object(self.robot, '_vraag', self.fake_vraag(sent)), mock.patch.object(self.robot.time, 'sleep', lambda s: None):
+            self.assertIsNone(self.script.draai_naar_blokje.draai_naar_blokje('rood', kijk=lambda kleur: None))
+        self.assertNotIn(self.robot.P.CMD_LINKS, sent)
+
+    def walk(self, *places, watchdog=60, slow=None, w=None):
+        """_doorlopen() seeing these places in turn while walking: (result, commands). (x, y) or None (not seen).
+        slow = seconds the second picture takes."""
+        import time
+        sent, seen, pictures = [], iter(places), []
+        robot, script = self.robot, self.script
+
+        def zie(kleur):
+            pictures.append(1)
+            if slow and len(pictures) == 2:
+                time.sleep(slow)
+            place = next(seen)
+            return self.zicht(False) if place is None else self.zicht(True, *place)
+        with mock.patch.object(robot, '_vraag', self.fake_vraag(sent, {**self.W, 'manier': 'doorlopend', **(w or {})})), \
+                mock.patch.dict(script._laatste, {'x': None, 'y': None}), \
+                mock.patch.object(robot, 'zie_blokje', zie), mock.patch.object(robot, 'toon_live', lambda beeld: None), \
+                mock.patch.object(robot, 'PANEEL', 'unused'), mock.patch.object(script, '_teken', lambda z, lijn: None), \
+                mock.patch.object(robot.P, 'NADEREN_BOCHT_MIN_S', 0), mock.patch.object(robot.P, 'NADEREN_WAAKHOND_S', watchdog), \
+                mock.patch.object(robot.P, 'PAUZE_NA_STOP', 0), mock.patch.object(robot.P, 'GYRO_WISSEL_PAUZE', 0):
+            return script._doorlopen('rood', time.time() + 30), sent
+
+    def gaits(self, sent):
+        P = self.robot.P
+        return [c for c in sent if c in (P.CMD_VOORUIT, P.CMD_BOCHT_LINKS, P.CMD_BOCHT_RECHTS, P.CMD_STIL)]
+
+    def test_walks_on_and_bends_until_the_stop_line(self):
+        P = self.robot.P
+        result, sent = self.walk((0.6, 0.2), (0.9, 0.3), (0.7, 0.35), (0.62, 0.4), (0.2, 0.5), (0.6, 0.66))
+        self.assertTrue(result)
+        # 0.7 is between half the margin and the margin: keep bending; only at the end it stops.
+        self.assertEqual(self.gaits(sent), [P.CMD_VOORUIT, P.CMD_BOCHT_RECHTS, P.CMD_VOORUIT, P.CMD_BOCHT_LINKS, P.CMD_STIL])
+
+    def test_stops_when_the_brick_is_lost_while_walking(self):
+        P = self.robot.P
+        result, sent = self.walk(*[None] * P.DRAAI_KWIJT_BEELDEN)
+        self.assertIsNone(result)
+        self.assertEqual(self.gaits(sent), [P.CMD_VOORUIT, P.CMD_STIL])
+
+    def test_stands_still_when_no_picture_comes(self):
+        P = self.robot.P
+        result, sent = self.walk((0.6, 0.2), (0.6, 0.3), (0.6, 0.9), watchdog=0.1, slow=0.4)
+        self.assertTrue(result)
+        self.assertEqual(self.gaits(sent), [P.CMD_VOORUIT, P.CMD_STIL, P.CMD_VOORUIT, P.CMD_STIL])
+
+    def test_continuous_hands_over_to_the_small_steps(self):
+        walked = []
+        with mock.patch.object(self.script, '_doorlopen', lambda kleur, einde: walked.append(1) or True), \
+                mock.patch.object(self.script, '_teken', lambda z, lijn: z.beeld):
+            result, _ = self.run_nader(far=('ver',), near=self.good(), w={**self.W, 'manier': 'doorlopend'})
+        self.assertTrue(result)
+        self.assertEqual((walked, self.stappen), ([1], []))
+
+    def test_stops_early_when_the_brick_comes_down_fast(self):
+        w = {'stop_lijn': 0.45, 'vooruitkijk': 2}
+        result, sent = self.walk((0.6, 0.0), (0.6, 0.15), (0.6, 0.6), w=w)   # 0.15 + 2 x 0.15 = 0.45
+        self.assertTrue(result)
+        self.assertEqual(self.gaits(sent), [self.robot.P.CMD_VOORUIT, self.robot.P.CMD_STIL])
+        self.assertTrue(self.walk((0.6, 0.0), (0.6, 0.1), (0.6, 0.2), (0.6, 0.5), w={**w, 'vooruitkijk': 0})[0])
+
+    def test_gone_while_close_is_too_close_not_lost(self):
+        P = self.robot.P
+        result, sent = self.walk((0.6, 0.5), None, w={'stop_lijn': 0.9})
+        self.assertEqual(result, 'dichtbij')
+        self.assertEqual(self.gaits(sent), [P.CMD_VOORUIT, P.CMD_STIL])
+
+    def search(self, x, attempts=None):
+        """naderen() losing the brick while walking, after last seeing it at x; it is never found again. self.stappen: the moves."""
+        script = self.script
+        answers = iter([True] + [False] * 9)
+
+        def turn(kleur, kijk, bewogen):
+            found = next(answers)
+            script._laatste['z'] = self.zicht(found, y=0.2)
+            if found:
+                script._onthoud(self.zicht(True, x=x, y=0.2))
+            return found
+        with mock.patch.object(script, '_doorlopen', lambda kleur, einde: None), \
+                mock.patch.object(script.draai_naar_blokje, 'draai_naar_blokje', turn), \
+                mock.patch.object(script, '_teken', lambda z, lijn: z.beeld):
+            return self.run_nader_plain()
+
+    def run_nader_plain(self):
+        sent, self.stappen = [], []
+        robot = self.robot
+        with mock.patch.object(robot, '_vraag', self.fake_vraag(sent, {**self.W, 'manier': 'doorlopend'})), \
+                mock.patch.object(robot.time, 'sleep', lambda s: None), mock.patch.object(robot, 'toon_live', lambda beeld: None):
+            return self.script.naderen('rood'), sent
+
+    def test_searches_towards_the_side_it_was_last_on(self):
+        P = self.robot.P
+        for x, command in ((0.9, P.CMD_RECHTS), (0.2, P.CMD_LINKS)):
+            result, sent = self.search(x)
+            self.assertFalse(result)
+            self.assertEqual([c for c in sent if c in (P.CMD_LINKS, P.CMD_RECHTS, P.CMD_ACHTERUIT)],
+                             [command] * P.NADEREN_ZOEKDRAAIEN)
+
+    def test_searches_backwards_first_when_it_was_in_the_middle(self):
+        P = self.robot.P
+        _, sent = self.search(0.62)
+        moves = [c for c in sent if c in (P.CMD_LINKS, P.CMD_RECHTS, P.CMD_ACHTERUIT)]
+        self.assertEqual(moves, [P.CMD_ACHTERUIT] + [P.CMD_RECHTS] * (P.NADEREN_ZOEKDRAAIEN - 1))
+
+    def test_backs_up_until_it_sees_a_brick_that_was_too_close(self):
+        walked = []
+        pictures = iter([self.zicht(False), self.zicht(True, y=0.55)])
+        with mock.patch.object(self.script, '_doorlopen', lambda kleur, einde: walked.append(1) or 'dichtbij'), \
+                mock.patch.object(self.script, '_teken', lambda z, lijn: z.beeld), \
+                mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde: True), \
+                mock.patch.object(self.script, '_kijk_zoek', lambda kleur: next(pictures)), \
+                mock.patch.object(self.script.draai_naar_blokje, 'draai_naar_blokje',
+                                  lambda kleur, kijk, bewogen: self.script._laatste.update(z=self.zicht(True, y=0.2)) or True):
+            result, sent = self.run_nader_plain()
+        self.assertTrue(result)
+        self.assertEqual(sent.count(self.robot.P.CMD_ACHTERUIT), 2)
+        self.assertEqual(walked, [1])   # afterwards only small steps
+
+    def test_not_in_the_looking_posture_and_under_the_claw_backs_up(self):
+        looks = iter([None, True])
+        pictures = iter([self.zicht(False), self.zicht(True, y=0.55)])
+        with mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde: next(looks)), \
+                mock.patch.object(self.script, '_kijk_zoek', lambda kleur: next(pictures)), \
+                mock.patch.object(self.script, '_was_dichtbij', lambda: True), \
+                mock.patch.object(self.script, '_teken', lambda z, lijn: z.beeld), \
+                mock.patch.object(self.script.draai_naar_blokje, 'draai_naar_blokje',
+                                  lambda kleur, kijk, bewogen: self.script._laatste.update(z=self.zicht(True, y=0.7)) or True):
+            result, sent = self.run_nader_plain()
+        self.assertTrue(result)
+        moves = [c for c in sent if c in (self.robot.P.CMD_VOORUIT, self.robot.P.CMD_ACHTERUIT)]
+        self.assertEqual(moves, [self.robot.P.CMD_ACHTERUIT])
+
+    def test_real_parameters_file_and_routes(self):
+        real = naderzone.saved()
+        self.assertEqual(real, {key: getattr(self.robot.P, name) for key, name in naderzone.FIELDS.items()})
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            path.write_bytes(naderzone.PARAMETERS.read_bytes())
+            changed = {'stap': 0.7, 'klein': 0.15, 'max': 120, 'wacht': 0.6, 'stap_min': 0.08, 'draai_min': 0.12,
+                       'manier': 'stapjes', 'stop_lijn': 0.7, 'vooruitkijk': 1.5, 'achteruit': 0.3}
+            naderzone.save(changed, path)
+            self.assertEqual(naderzone.saved(path), changed)
+            self.assertEqual(path.read_bytes().count(b'\n'), naderzone.PARAMETERS.read_bytes().count(b'\n'))
+        with TestClient(server.app) as client:
+            server.nader_live = naderzone.Live()
+            self.assertEqual(client.get('/api/nader').json(), real)
+            self.assertEqual(client.post('/api/nader', json={'values': {**real, 'max': 45}}).json()['max'], 45)
+            self.assertEqual(client.post('/api/nader', json={'values': {**real, 'stap': 9}}).status_code, 400)
+            server.nader_live = naderzone.Live()
+
+    def test_every_control_is_in_the_page(self):
+        page = (PANEL / 'index.html').read_text(encoding='utf-8')
+        script = (PANEL / 'nader.js').read_text(encoding='utf-8')
+        for way in naderzone.CHOICES['manier']:
+            self.assertIn(f'value="{way}"', page)
+        for key in naderzone.RANGES:
+            low, high = naderzone.RANGES[key]
+            self.assertIn(f'id="nader-{key}" min="{low:g}" max="{high:g}"', page)
             self.assertIn(f'{key}: v =>', script)
 
 
