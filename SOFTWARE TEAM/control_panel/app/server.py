@@ -27,6 +27,7 @@ import kleuren
 import zoekzone
 import grijpzone
 import gyro_acties
+import legenzone
 from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
 
@@ -1039,6 +1040,28 @@ def gyro_opslaan(body: dict):
     """The Gyro per handeling Opslaan button: write GYRO_PER_ACTIE into parameters.py."""
     gyro_live.set(body.get('values'))
     return gyro_live.save()
+
+
+legen_live = legenzone.Live()
+
+
+@app.get('/api/legen')
+def legen_get():
+    """The sitting, shaking and holding values the panel shows now (robot.legen_instellingen())."""
+    return legen_live.get()
+
+
+@app.post('/api/legen')
+def legen_set(body: dict):
+    """Set the values; legen/legen.py uses them the next time it empties the tray."""
+    return legen_live.set(body.get('values'))
+
+
+@app.post('/api/legen/opslaan')
+def legen_opslaan(body: dict):
+    """The Legen Opslaan button: write these LEGEN_* values into parameters.py."""
+    legen_live.set(body.get('values'))
+    return legen_live.save()
 
 
 @app.post('/api/camera/connected')

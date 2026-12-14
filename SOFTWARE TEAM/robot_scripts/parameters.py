@@ -307,7 +307,14 @@ LEGEN_SKILL_DUUR = 6.0      # (M) s wachten tot de skill helemaal klaar is
 # Startwaarde = de Petoi-houding "sit" uit petoi_skills.json. Stel de echte houding af met
 # legen.py -> MODUS = "afstellen" en typ "opslaan": dan komt ze in legen_pose.json en wint die van deze regel.
 LEGEN_POSE = {8: 45, 9: 45, 10: 105, 11: 105, 12: 45, 13: 45, 14: -45, 15: -45}
-LEGEN_HOUDEN = 2.0          # (V) zo lang blijven zitten
+LEGEN_HOUDEN = 2.0   # tabblad Python scripts > Legen > Opslaan
+# legen/legen.py: LEGEN_HOUDEN, LEGEN_ZIT_WACHT en de LEGEN_SCHUD_* stel je ook in bij tabblad Python scripts > legen/legen.py > Opslaan.
+LEGEN_ZIT_WACHT = 2.0       # (V) s wachten na "ksit" tot hij zit
+LEGEN_SCHUD_MANIER = "voorpoten"   # (V) "voorpoten" = joints 8, 9, 12, 13; "achterpoten" = joints 14, 15
+LEGEN_SCHUD_AANTAL = 0    # (V) keer heen en weer (0 = niet schudden)
+LEGEN_SCHUD_HOEK = 10       # (M) graden heen en weer rond de sit-hoeken
+LEGEN_SCHUD_TEMPO = 0.4     # (M) s per keer heen en weer
+LEGEN_ARM_WACHT = 0.5       # (V) s wachten tot de arm op ARM_RUST staat
 LEGEN_DUUR = 2.0            # (V) s wachten tot hij helemaal zit (en tot hij weer recht staat)
 LEGEN_ZIT_TIJD = 1.0        # (V) s wachten na "kbalance" op het einde
 LEGEN_STAPPEN = 1           # (M) in hoeveel commando's hij gaat zitten. 1 = alle poten in 1 keer (de Bittle

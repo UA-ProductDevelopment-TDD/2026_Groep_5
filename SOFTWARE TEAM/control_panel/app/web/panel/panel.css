@@ -51,6 +51,10 @@ main { flex: 1; max-width: none; margin: 0; padding: 0; min-height: 0; }
 .kleur-rij output { color: var(--muted); text-align: right; }
 .live { display: block; max-width: 100%; max-height: 40vh; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; align-self: flex-start; }
 .live[hidden] { display: none; }
+.legen-blok { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
+.legen-blok[hidden] { display: none; }
+.legen-blok label { display: flex; gap: 8px; align-items: center; }
+.legen-blok output { min-width: 34px; }.legen-blok select { font: inherit; color: var(--text); background: #0d151c; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 
 .placeholder { max-width: 640px; margin: 40px auto; padding: 0 16px; color: var(--muted); }
 .placeholder h2 { color: var(--text); }

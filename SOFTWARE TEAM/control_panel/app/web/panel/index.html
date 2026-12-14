@@ -79,6 +79,16 @@
         <button type="button" class="danger" id="scriptStop" disabled>■ Stop</button>
       </div>
       <p class="status" id="scriptStatus"></p>
+      <div id="legenBlok" class="legen-blok" hidden>
+        <label>LEGEN_SCHUD_MANIER <select id="legenManier"><option value="voorpoten">voorpoten (8/9 en 12/13)</option><option value="achterpoten">achterpoten (14/15)</option></select></label>
+        <label>LEGEN_ZIT_WACHT <input type="range" id="legen-zit_wacht" min="0.5" max="5" step="0.1"> <output id="legenWaarde-zit_wacht"></output></label>
+        <label>LEGEN_SCHUD_AANTAL <input type="range" id="legen-aantal" min="0" max="10" step="1"> <output id="legenWaarde-aantal"></output></label>
+        <label>LEGEN_SCHUD_HOEK <input type="range" id="legen-hoek" min="2" max="30" step="1"> <output id="legenWaarde-hoek"></output></label>
+        <label>LEGEN_SCHUD_TEMPO <input type="range" id="legen-tempo" min="0.2" max="2" step="0.05"> <output id="legenWaarde-tempo"></output></label>
+        <label>LEGEN_HOUDEN <input type="range" id="legen-houden" min="0.5" max="10" step="0.5"> <output id="legenWaarde-houden"></output></label>
+        <button type="button" id="legenSave">Opslaan</button>
+        <span id="legenStatus" class="status"></span>
+      </div>
       <img id="scriptLive" class="live" alt="Live beeld van het script" hidden>
       <div class="scripts-body">
         <section><h3>Uitleg</h3><pre class="code" id="scriptDoc">Laden…</pre></section>

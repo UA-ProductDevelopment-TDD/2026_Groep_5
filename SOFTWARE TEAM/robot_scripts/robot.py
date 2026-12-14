@@ -29,6 +29,7 @@ Bewegen
   draai_links(seconden) draaien op de plaats, daarna stil()
   draai_rechts(seconden)
   zitten()              de Petoi-skill uit parameters.ZIT_SKILL
+  legen_instellingen()  keuzelijst en schuifjes van legen/legen.py (zitten, schudden, houden)
   skill(naam, wacht)    een ingebouwde Petoi-skill uit petoi_skills.json, bv. "sit" of "ksit"
   grijp_beweging(manier=None)  de grijpbeweging: originele kpickD ("skill") of de eigen, instelbare versie ("eigen"),
                         volgens P.GRIJP_MANIER. grijp_instellingen() geeft de schuifjes van tabblad Camera > Grijpbeweging;
@@ -715,6 +716,12 @@ def grijp_fase_terug(w):
         basis = _op_frames(grijp_origineel(), w)[P.OPTIL_FRAMES - 1]
         _schuif(basis, graden, 0, w["naar_voor_duur"], "Terug naar de normale houding")
     return graden
+
+
+def legen_instellingen():
+    """De keuzelijst en schuifjes van legen/legen.py zoals ze nu in het paneel staan:
+    {schud_manier, zit_wacht, aantal, hoek, tempo, houden}."""
+    return _vraag("/api/legen")
 
 
 def zitten():

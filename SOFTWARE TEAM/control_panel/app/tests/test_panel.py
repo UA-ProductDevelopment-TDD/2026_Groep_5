@@ -17,6 +17,7 @@ import server
 import zoekzone
 import grijpzone
 import gyro_acties
+import legenzone
 import main_script
 
 PANEL = engine.ROOT / 'web' / 'panel'
@@ -360,6 +361,124 @@ class GyroActiesTest(unittest.TestCase):
             self.assertEqual(client.post('/api/gyro', json={'values': changed}).json(), changed)
             self.assertEqual(client.post('/api/gyro', json={'values': {**changed, 'grijpen': 'x'}}).status_code, 400)
             server.gyro_live = gyro_acties.Live()
+
+
+class LegenTest(unittest.TestCase):
+    """legenzone.py (list and sliders) and legen/legen.py, without a robot."""
+    W = {**legenzone.DEFAULT, 'houden': 7.0, 'zit_wacht': 3.0}
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        root = legenzone.PARAMETERS.parent
+        sys.path.insert(0, str(root))
+        try:
+            import robot
+            cls.robot = robot
+            spec = importlib.util.spec_from_file_location('legen_script', root / 'legen' / 'legen.py')
+            cls.script = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cls.script)
+        finally:
+            del sys.path[0]
+
+    def run_legen(self, gyro=False, **values):
+        """legen() with a fake panel: the commands sent. Checks the waits and the counter too."""
+        sent, waits = [], []
+        robot = self.robot
+
+        def vraag(pad, data=None):
+            if pad == '/api/legen':
+                return {**self.W, **values}
+            if pad == '/api/gyro':
+                return {**gyro_acties.DEFAULT, 'legen': gyro}
+            sent.append(data['command'])
+            return {'n': len(sent)}
+        with mock.patch.object(robot, '_vraag', vraag), mock.patch.object(robot.time, 'sleep', waits.append), \
+                mock.patch.object(robot, 'BLOKJES_IN_BAKJE', 3):
+            self.script.legen()
+            self.assertEqual(robot.BLOKJES_IN_BAKJE, 0)
+        self.assertIn(3.0, waits)       # sitting down
+        self.assertIn(7.0, waits)       # staying down
+        return sent
+
+    def rust(self):
+        return f'i 1 {self.robot.P.ARM_RUST} 2 {self.robot.P.KLAUW_DICHT}'
+
+    @staticmethod
+    def poses(sent):
+        """The #pose commands as {joint: angle}."""
+        rows = [[int(x) for x in c.split()[1:]] for c in sent if c.startswith('#pose')]
+        return [dict(zip(row[::2], row[1::2])) for row in rows]
+
+    def check_shake(self, manier, joints):
+        sit = self.script.sit_poten()
+        poses = self.poses(self.run_legen(schud_manier=manier, aantal=3, hoek=12))
+        heen = {j: a + (12 if j in joints else 0) for j, a in sit.items()}
+        weer = {j: a - (12 if j in joints else 0) for j, a in sit.items()}
+        self.assertEqual(poses, [heen, weer] * 3 + [sit])
+        for pose in poses:      # left and right always the same
+            for left, right in ((8, 9), (11, 10), (12, 13), (15, 14)):
+                self.assertEqual(pose[left], pose[right])
+
+    def test_order(self):
+        sent = self.run_legen()
+        shake = [c for c in sent if c.startswith('#pose')]
+        self.assertEqual(sent, [self.rust(), 'gb', 'ksit', self.rust(), *shake, 'kbalance', self.rust()])
+        self.assertEqual(len(shake), 2 * 4 + 1)
+
+    def test_gyro_follows_legen(self):
+        self.assertEqual(self.run_legen(gyro=True)[1], 'gB')
+
+    def test_shake_front_legs(self):
+        self.check_shake('voorpoten', (8, 9, 12, 13))
+
+    def test_shake_back_legs(self):
+        self.check_shake('achterpoten', (14, 15))
+
+    def test_no_shaking(self):
+        self.assertFalse(self.poses(self.run_legen(aantal=0)))
+
+    def test_unknown_way_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.run_legen(schud_manier='khu')
+
+    def test_save_rewrites_only_its_lines(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            old = ''.join(f'{name} = 0   # c\n' for name in legenzone.FIELDS.values())
+            path.write_text(f'A = 1\n{old}B = 2\n', encoding='utf-8')
+            changed = {**legenzone.DEFAULT, 'schud_manier': 'achterpoten', 'houden': 4.5, 'aantal': 6, 'tempo': 0.25}
+            legenzone.save(changed, path)
+            self.assertEqual(legenzone.saved(path), changed)
+            text = path.read_text(encoding='utf-8')
+            self.assertTrue(text.startswith('A = 1\n') and text.endswith('B = 2\n'))
+            self.assertEqual(text.count('\n'), len(legenzone.FIELDS) + 2)
+
+    def test_bad_values_are_refused(self):
+        for bad in ({'schud_manier': 'zit'}, {'houden': 0}, {'aantal': 11}, {'hoek': True}, {'tempo': 0.1}, {'vliegen': 1}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                legenzone.clean({**legenzone.DEFAULT, **bad})
+
+    def test_real_parameters_file_and_routes(self):
+        real = legenzone.saved()
+        self.assertEqual(real, {key: getattr(self.robot.P, name) for key, name in legenzone.FIELDS.items()})
+        with TestClient(server.app) as client:
+            server.legen_live = legenzone.Live()
+            self.assertEqual(client.get('/api/legen').json(), real)
+            changed = {**real, 'aantal': 2, 'houden': 3.0}
+            self.assertEqual(client.post('/api/legen', json={'values': changed}).json(), changed)
+            self.assertEqual(client.post('/api/legen', json={'values': {**changed, 'hoek': 99}}).status_code, 400)
+            server.legen_live = legenzone.Live()
+
+    def test_every_control_is_in_the_page(self):
+        page = (PANEL / 'index.html').read_text(encoding='utf-8')
+        script = (PANEL / 'legen.js').read_text(encoding='utf-8')
+        for key in set(legenzone.FIELDS) - {'schud_manier'}:
+            low, high = legenzone.RANGES[key]
+            self.assertIn(f'id="legen-{key}" min="{low:g}" max="{high:g}"', page)
+            self.assertIn(f'{key}: v =>', script)
+        for way in legenzone.MANIEREN:
+            self.assertIn(f'value="{way}"', page)
 
 
 class GyroRobotTest(unittest.TestCase):
