@@ -28,6 +28,8 @@ Bewegen
   vooruit(seconden)     wandelen, daarna stil()
   achteruit(seconden)   achteruit wandelen, daarna stil()
   start_lopen(cmd) / stop_lopen()   doorlopend wandelen en bijsturen (naderen.py)
+  lichaam_schuiven(graden) / lichaam_terug() / lichaam_vergeet() / LICHAAM_SCHUIF   het lichaam voor of achter schuiven door de schouders (joints 8-11)
+                        gelijk te verzetten, de voeten blijven staan; de graden tellen mee in elk grijpframe (blijven staan tijdens het grijpen)
   naderen_instellingen()  schuifjes van zoeken/naderen.py (stapjes, maximale tijd)
   draai_links(seconden) draaien op de plaats, daarna stil()
   draai_rechts(seconden)
@@ -56,7 +58,8 @@ Lezen
   klauwhoek()           de hoek van de klauw (joint 2), zoals "j" hem meldt = de laatst BEVOLEN hoek
   ruw_antwoord(cmd, wacht)  stuurt cmd en geeft de ruwe tekst terug die de Bittle in 'wacht' s terugstuurde (bv. de f-stroom)
   verbinding()          "ble" of "serial": hoe het tabblad Robot met de Bittle verbonden is (f-rijen komen alleen via serial)
-  foto(bewaar=None)     een foto van de camera als OpenCV-beeld (BGR); bewaard in fotos/ (bewaar=False: niet)
+  foto(bewaar=None, na=None)  het nieuwste beeld van de stream van het paneel als OpenCV-beeld (BGR); bewaard in fotos/ (bewaar=False: niet).
+                        na=tijdstip: het eerste beeld dat NA dat moment binnenkwam. beeld_info() = leeftijd, fps en bron van het laatste beeld.
   kleurgrenzen()        de HSV-grenzen van de schuifjes in het tabblad Camera, op dit moment
   zoekinstellingen()    alle schuifjes van Zoekhouding en zones (kijkzone, scheiding ver/dicht, min. oppervlak, ruisfilter)
   zoek_instellen(**w)   zet schuifjes van Zoekhouding en zones (bv. doellijn=0.77); Opslaan in het paneel zet ze in parameters.py
@@ -103,8 +106,9 @@ def bakje_leeg():
 
 
 # ------------------------------------------------------------------ verbinding met het paneel
-def _verzoek(pad, data=None, ruw=None, type="application/json"):
-    """Praat met het paneel. data = JSON-bericht (POST), ruw = bytes (POST). Geeft de bytes van het antwoord."""
+def _verzoek(pad, data=None, ruw=None, type="application/json", kop=None):
+    """Praat met het paneel. data = JSON-bericht (POST), ruw = bytes (POST). Geeft de bytes van het antwoord.
+    kop = een dict: de kopregels van het antwoord komen erin (voor foto())."""
     if ruw is not None:
         inhoud = ruw
     elif data is not None:
@@ -115,6 +119,8 @@ def _verzoek(pad, data=None, ruw=None, type="application/json"):
                                      headers={"Content-Type": type})
     try:
         with urllib.request.urlopen(verzoek, timeout=P.PANEEL_TIMEOUT) as antwoord:
+            if kop is not None:
+                kop.update(antwoord.headers.items())
             return antwoord.read()
     except urllib.error.HTTPError as fout:
         try:
@@ -316,6 +322,7 @@ def rechtstaan():
     """Laat de Bittle rechtstaan (kup) en wacht tot hij staat. Gyro volgens "stilstaan"."""
     gyro_voor("stilstaan")
     stuur(P.CMD_RECHT, P.WACHT_NA_KUP)
+    lichaam_vergeet()   # kup zet de schouders weer normaal: een verschuiving van naderen.py is weg
 
 
 def zoekhouding():
@@ -382,7 +389,7 @@ def kies_vlek(vlekken, kleur):
     return max(eigen, key=lambda v: (v[5] == "dicht", v[3] * v[4])) if eigen else None
 
 
-def zie_blokje(kleur, beeld=None):
+def zie_blokje(kleur, beeld=None, na=None):
     """Neem een foto (of gebruik 'beeld') en zoek het blokje van 'kleur' met zoek_blokje.vind_vlekken en de schuifjes van het paneel.
     Geeft Zicht(kleur, beeld, w, grenzen, vlekken, vlek, richting, afstand, onderrand): alles waarop nader_blokje beslist. Teken en print
     uit deze Zicht, dan toont het beeld precies wat de beslissing gebruikt. vlek = de gekozen vlek (dicht wint, dan de grootste)
@@ -399,7 +406,7 @@ def zie_blokje(kleur, beeld=None):
         raise SystemExit(f"Onbekende kleur {kleur!r}. Kies uit: {', '.join(grenzen)}.")
     w = zoekinstellingen()
     if beeld is None:
-        beeld = foto(bewaar=False)
+        beeld = foto(bewaar=False, na=na)   # na = tijdstip: het eerste beeld dat daarna binnenkwam
     hoogte, breedte = beeld.shape[:2]
     vlekken = zoek_blokje.vind_vlekken(beeld, grenzen, w)
     vlek = kies_vlek(vlekken, naam)
@@ -592,8 +599,37 @@ def grijp_frame_sturen(hoeken, wacht=0.0):
     tabblad Robot de skills afspeelt). Opeenvolgende "i"-commando's zouden de poten na elkaar bewegen en hem laten kantelen."""
     arm = " ".join(f"{j} {hoeken[j]}" for j in (P.ARM, P.KLAUW))
     stuur(f"i {arm}")
-    poten = " ".join(f"{j} {hoeken[j]}" for j in range(8, 16))
+    poten = " ".join(f"{j} {hoeken[j] + (LICHAAM_SCHUIF if j in SCHOUDERS else 0)}" for j in range(8, 16))   # de verschuiving van naderen.py blijft staan
     stuur(f"#pose {poten}", wacht)
+
+
+# ------------------------------------------------------------------ het lichaam verschuiven (naderen.py, fijne zone)
+SCHOUDERS = (8, 9, 10, 11)   # de schouders van voor- en achterpoten: ze samen verzetten schuift het lichaam voor of achter, de voeten blijven staan
+LICHAAM_SCHUIF = 0           # graden die de schouders nu extra staan; grijp_frame_sturen en _schuif tellen ze erbij, dus ze blijven tijdens het grijpen staan
+
+
+def lichaam_schuiven(graden, wacht=0.0):
+    """Zet de schouders (joints 8-11) op GRIJP_STAND + 'graden' en de knieen op GRIJP_STAND, als 1 #pose (alle poten tegelijk). Het lichaam
+    schuift dan zonder dat hij een stap zet. De graden worden onthouden in LICHAAM_SCHUIF en tellen mee in elk volgend grijpframe."""
+    global LICHAAM_SCHUIF
+    LICHAAM_SCHUIF = int(round(graden))
+    poten = " ".join(f"{j} {P.GRIJP_STAND[j] + (LICHAAM_SCHUIF if j in SCHOUDERS else 0)}" for j in range(8, 16))
+    stuur(f"#pose {poten}", wacht)
+    return LICHAAM_SCHUIF
+
+
+def lichaam_vergeet():
+    """LICHAAM_SCHUIF op 0 zetten zonder iets te sturen (na kup of kbalance staan de schouders toch weer normaal)."""
+    global LICHAAM_SCHUIF
+    LICHAAM_SCHUIF = 0
+
+
+def lichaam_terug():
+    """De schouders terug op GRIJP_STAND (alleen als er een verschuiving staat). Geeft True als er iets gestuurd is."""
+    if not LICHAAM_SCHUIF:
+        return False
+    lichaam_schuiven(0)
+    return True
 
 
 def grijp_beweging(manier=None):
@@ -698,7 +734,7 @@ def _schuif(basis, van, naar, duur, tekst, klauw=None):
           + ("" if klauw is None else f", klauw blijft op {klauw}"), flush=True)
     for nummer in range(1, stappen + 1):
         graden = van + (naar - van) * _zacht(nummer / stappen)
-        poten = _met_voor({j: basis[j] for j in range(8, 16)}, round(graden))
+        poten = _met_voor({j: basis[j] for j in range(8, 16)}, round(graden) + LICHAAM_SCHUIF)   # naast de verschuiving van naderen.py
         paren = " ".join(f"{j} {poten[j]}" for j in range(8, 16)) + ("" if klauw is None else f" {P.KLAUW} {klauw}")
         stuur("#pose " + paren, duur / stappen)
 
@@ -758,8 +794,21 @@ def draai_instellingen():
 def naderen_instellingen():
     """De schuifjes van zoeken/naderen.py zoals ze nu in het paneel staan: {manier, stop_lijn, vooruitkijk, achteruit, stap, klein, max, wacht, stap_min, draai_min, pogingen}.
     Opgeslagen waarden: P.NADEREN_MANIER, STOP_LIJN, STOP_VOORUITKIJK, ACHTERUIT_STAP_S, VOORUIT_STAP_S, VOORUIT_STAP_KLEIN_S, NADEREN_MAX_SECONDEN, NA_BEWEGING_WACHT,
-    VOORUIT_STAP_MIN_S, DRAAI_STAP_MIN_S."""
+    VOORUIT_STAP_MIN_S, DRAAI_STAP_MIN_S. Voor het arm draaien: arm_gpp, arm_max, arm_richting (ARM_GRADEN_PER_PIXEL, ARM_DRAAI_MAX, ARM_DRAAI_RICHTING).
+    Voor de fijne zone en het doelvak: fijn_zone, fijn_gpp, fijn_max, fijn_richting (FIJN_ZONE_Y, FIJN_GRADEN_PER_PIXEL, FIJN_MAX, FIJN_RICHTING),
+    tol_x, tol_y (DOELVAK_TOL_X, DOELVAK_TOL_Y)."""
     return _vraag("/api/nader")
+
+
+def arm_richting_opslaan(richting):
+    """Onthoud welke kant joint 0 de arm opdraait (+1 of -1): zet ARM_DRAAI_RICHTING live en schrijft alleen die regel in parameters.py."""
+    return _vraag("/api/nader/richting", {"what": "arm", "richting": richting})
+
+
+def fijn_richting_opslaan(richting):
+    """Onthoud welke kant de schouders het lichaam naar VOREN schuiven (+1: positieve graden = vooruit, -1: andersom): zet FIJN_RICHTING live en
+    schrijft alleen die regel in parameters.py."""
+    return _vraag("/api/nader/richting", {"what": "fijn", "richting": richting})
 
 
 def zitten():
@@ -833,12 +882,38 @@ def klauwhoek():
     return lees_hoeken()[P.KLAUW_JOINT]
 
 
-def foto(bewaar=None):
+LAATSTE_BEELD = {"tijd": 0.0, "leeftijd_ms": None, "fps": None, "bron": None}   # het beeld dat foto() het laatst gaf (zie beeld_info())
+
+
+def beeld_info():
+    """Over het beeld dat foto() het laatst gaf: {tijd (time.time() waarop de server het binnenkreeg), leeftijd_ms (hoe oud het was toen de server
+    het uitgaf), fps (beelden per seconde die de stream haalt), bron ("stream" of "capture" als reserve)}."""
+    return dict(LAATSTE_BEELD)
+
+
+def foto(bewaar=None, na=None, meld=None):
     """Neem een foto met de camera uit het tabblad Camera. Geeft een OpenCV-beeld (BGR).
+    Het paneel leest de stream van de camera zelf en houdt altijd het nieuwste beeld bij: foto() geeft dat meteen.
+    na = een tijdstip (time.time()): wacht op het eerste beeld dat NA dat moment binnenkwam (bv. na het stoppen), zonder vaste wachttijd.
+    Staat de stream niet aan of valt hij weg, dan neemt het paneel een losse foto via /capture (beeld_info()["bron"] = "capture").
+    meld=True print in OUTPUT hoe oud het beeld is en hoeveel beelden per seconde de stream haalt (standaard alleen als na is gegeven).
     Bewaard in fotos/ als P.FOTO_BEWAREN, tenzij bewaar=False (voor scripts die veel foto's na elkaar nemen)."""
     import cv2
     import numpy
-    jpeg = _verzoek("/api/camera/photo")
+    kop = {}
+    jpeg = _verzoek("/api/camera/photo" + ("" if na is None else f"?na={na:.6f}"), kop=kop)
+    kop = {naam.lower(): waarde for naam, waarde in kop.items()}
+    try:
+        LAATSTE_BEELD.update(tijd=float(kop["x-beeld-tijd"]), leeftijd_ms=float(kop["x-beeld-leeftijd-ms"]),
+                             fps=float(kop["x-beeld-fps"]), bron=kop.get("x-beeld-bron"))
+    except (KeyError, ValueError):
+        LAATSTE_BEELD.update(tijd=time.time(), leeftijd_ms=None, fps=None, bron=None)
+    if (na is not None) if meld is None else meld:
+        info = LAATSTE_BEELD
+        if info["bron"] == "stream":
+            print(f"  Beeld {info['leeftijd_ms']:.0f} ms oud, de stream haalt {info['fps']:.1f} beelden per seconde.", flush=True)
+        else:
+            print("  Beeld van /capture (de stream gaf niets): trager.", flush=True)
     if P.FOTO_BEWAREN if bewaar is None else bewaar:
         os.makedirs(P.FOTO_MAP, exist_ok=True)
         pad = os.path.join(P.FOTO_MAP, time.strftime("foto_%Y%m%d_%H%M%S.jpg"))

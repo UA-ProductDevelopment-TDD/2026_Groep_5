@@ -15,7 +15,7 @@ import pybullet as p
 import httpx
 import trimesh
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -1100,22 +1100,48 @@ def nader_get():
 
 @app.post('/api/nader')
 def nader_set(body: dict):
-    """Set the values; zoeken/naderen.py uses them for its next step."""
-    return nader_live.set(body.get('values'))
+    """Set the values; zoeken/naderen.py uses them for its next step. Keys that are left out keep their value (the page has no
+    control for arm_richting, which the script learns itself)."""
+    return nader_live.set({**nader_live.get(), **(body.get('values') or {})})
 
 
 @app.post('/api/nader/opslaan')
 def nader_opslaan(body: dict):
     """The Naderen Opslaan button: write these values into parameters.py."""
-    nader_live.set(body.get('values'))
+    nader_live.set({**nader_live.get(), **(body.get('values') or {})})
     return nader_live.save()
+
+
+@app.post('/api/nader/richting')
+def nader_richting(body: dict):
+    """The script learned a direction: which way joint 0 turns the arm (what='arm', ARM_DRAAI_RICHTING) or which way the shoulders move the
+    body forward (what='fijn', FIJN_RICHTING). Set it (+1 or -1) and write only that line into parameters.py."""
+    key = {'arm': 'arm_richting', 'fijn': 'fijn_richting'}.get(body.get('what', 'arm'))
+    if key is None:
+        raise ValueError("what must be 'arm' or 'fijn'.")
+    nader_live.set({**nader_live.get(), key: body.get('richting')})
+    return nader_live.save(only=[key])
 
 
 @app.post('/api/camera/connected')
 def camera_connected(body: dict):
     """The Camera tab says which camera it shows (or none), so scripts take their photos from the same one."""
     relay.camera = camera.addresses(body['address']) if body.get('address') else None
+    camera_stream.start(relay.camera['stream'] if relay.camera else None)   # the server reads the XIAO's stream from now on
     return relay.status()
+
+
+camera_stream = camera.Stream()
+PHOTO_WAIT = 2.0   # s a script photo waits for the stream before /capture takes over
+
+
+@app.get('/api/camera/stream')
+def camera_stream_view():
+    """The Camera tab's picture: the XIAO's MJPEG stream, passed on by the server (the XIAO has just this one stream connection)."""
+    if not relay.camera:
+        raise ValueError('The camera is not connected. Open the Camera tab and press Connect first.')
+    return StreamingResponse(camera_stream.mjpeg(), media_type='multipart/x-mixed-replace; boundary=frame',
+                             headers={'Cache-Control': 'no-store'})
 
 
 @app.get('/api/camera/settings')
@@ -1145,16 +1171,26 @@ def camera_control(body: dict):
 
 
 @app.get('/api/camera/photo')
-def camera_photo():
+def camera_photo(na: float | None = None):
+    """The newest picture of the stream; with na (a time.time() value) the first picture that arrived AFTER it. When the stream
+    gives nothing (dropped, or just connected) a single /capture is the fallback. The headers say how old the picture is."""
     if not relay.camera:
         raise ValueError('The camera is not connected. Open the Camera tab and press Connect first.')
+    got = camera_stream.get(na, timeout=PHOTO_WAIT)
+    if got:
+        jpeg, arrived, age_ms, fps = got
+        return Response(jpeg, media_type='image/jpeg', headers={
+            'Cache-Control': 'no-store', 'X-Beeld-Bron': 'stream', 'X-Beeld-Tijd': f'{arrived:.6f}',
+            'X-Beeld-Leeftijd-Ms': f'{age_ms:.0f}', 'X-Beeld-Fps': f'{fps:.1f}'})
     url = relay.camera['control'] + f'/capture?_={time.time_ns()}'   # cache-buster: never an old answer from a cache
     try:
         reply = httpx.get(url, timeout=8)
         reply.raise_for_status()
     except httpx.HTTPError as error:
         raise ValueError(f'No photo from {url} ({error}). Is the XIAO on and on the same Wi-Fi?') from None
-    return Response(reply.content, media_type='image/jpeg', headers={'Cache-Control': 'no-store'})
+    return Response(reply.content, media_type='image/jpeg', headers={
+        'Cache-Control': 'no-store', 'X-Beeld-Bron': 'capture', 'X-Beeld-Tijd': f'{time.time():.6f}',
+        'X-Beeld-Leeftijd-Ms': '0', 'X-Beeld-Fps': '0'})
 
 
 app.mount('/web', StaticFiles(directory=ROOT / 'web'), name='web')

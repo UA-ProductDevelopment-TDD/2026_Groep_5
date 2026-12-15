@@ -176,8 +176,8 @@ VOORUIT_STAP_S = 0.3   # tabblad Python scripts > Naderen > Opslaan
 VOORUIT_STAP_KLEIN_S = 0.14   # tabblad Python scripts > Naderen > Opslaan
 NADEREN_MAX_SECONDEN = 150   # tabblad Python scripts > Naderen > Opslaan
 ACHTERUIT_STAP_S = 0.2   # tabblad Python scripts > Naderen > Opslaan
-NA_BEWEGING_WACHT = 0.4   # tabblad Python scripts > Naderen > Opslaan
-VOORUIT_STAP_MIN_S = 0.1   # tabblad Python scripts > Naderen > Opslaan
+NA_BEWEGING_WACHT = 0.15   # tabblad Python scripts > Naderen > Opslaan
+VOORUIT_STAP_MIN_S = 0.05   # tabblad Python scripts > Naderen > Opslaan
 DRAAI_STAP_MIN_S = 0.05   # tabblad Python scripts > Naderen > Opslaan
 NADER_POGINGEN = 2   # tabblad Python scripts > Naderen > Opslaan
 NADEREN_MIDDEN_MARGE_MIN = 0.08   # (V) toegelaten zijafwijking vlak voor het DOELVAK (fractie van de breedte); ver weg MIDDEN_MARGE
@@ -195,6 +195,22 @@ CMD_BOCHT_RECHTS = "kwkR"  # (V) wandelen met een bocht naar rechts
 NADEREN_BOCHT_MIN_S = 0.5   # (V) s minstens in dezelfde gang blijven voor hij weer van gang wisselt
 NADEREN_WAAKHOND_S = 1.5   # (V) s zonder nieuw beeld tijdens het doorlopen: stilstaan (hij wandelt nooit blind door)
 NADEREN_ZOEKDRAAIEN = 3   # (V) zo vaak bijdraaien naar de laatste kant als hij het blokje na het doorlopen niet terugvindt
+# Arm draaien (naderen.py, modi "arm draaien"): in de dichte zone draait joint 0 (de nek) de arm met camera en klauw links/rechts in plaats van het lichaam.
+ARM_GRADEN_PER_PIXEL = 0.4   # tabblad Python scripts > Naderen > Opslaan
+ARM_DRAAI_MAX = 20   # tabblad Python scripts > Naderen > Opslaan
+ARM_DRAAI_RICHTING = 1   # tabblad Python scripts > Naderen > Opslaan
+ARM_DRAAI_RICHTING_MARGE = 0.02   # (V) fractie van de beeldbreedte: wordt het blokje na een armstap zoveel VERDER van het doelvak, dan draait de richting om
+ARM_SCAN_HOEK = 15   # (V) graden: ziet hij het blokje dichtbij niet, dan kijkt hij met de arm op -HOEK, +HOEK en 0 voor het lichaam draait
+# Het laatste stuk van naderen.py (dichte zone), afwijkingen in pixels van het beeld (320 x 240):
+FIJN_ZONE_Y = 0.25   # tabblad Python scripts > Naderen > Opslaan
+FIJN_GRADEN_PER_PIXEL = 0.1   # tabblad Python scripts > Naderen > Opslaan
+FIJN_MAX = 10   # tabblad Python scripts > Naderen > Opslaan
+FIJN_RICHTING = 1   # tabblad Python scripts > Naderen > Opslaan
+FIJN_RICHTING_MARGE_PX = 4   # (V) wordt het blokje na een lichaamsverschuiving zoveel pixels VERDER van het doelvak (in y), dan draait FIJN_RICHTING om
+DOELVAK_TOL_X = 10   # tabblad Python scripts > Naderen > Opslaan
+DOELVAK_TOL_Y = 10   # tabblad Python scripts > Naderen > Opslaan
+NADEREN_GOED_BEELDEN = 2   # (V) zoveel metingen na elkaar binnen DOELVAK_TOL_X en DOELVAK_TOL_Y = "ligt goed"
+NADEREN_MEDIAAN_BEELDEN = 3   # (V) een meting in de dichte zone = de mediaan van zoveel beelden (zwaartepunt van de gekleurde pixels)
 # grijpen/blokje_volgen.py:
 NADER_DRAAI = 10            # (V) graden per draaistapje
 NADER_STAP = 0.05           # (V) m per stapje vooruit
@@ -202,7 +218,11 @@ NADER_MAX_TIJD = 60         # (V) s, daarna opgeven
 GRIJP_POGINGEN = 2   # tabblad Camera > Grijpbeweging > Opslaan
 
 # ============================================================ ARM (uit zoek_en_grijp_rood_v3: neem jullie afgestelde waarden over!)
-NEK, ARM, KLAUW = 0, 1, 2   # joints: nek wordt nooit gestuurd
+NEK, ARM, KLAUW = 0, 1, 2   # joints: joint 0 (draait de arm links/rechts) wordt alleen gestuurd door zoeken/naderen.py (testmodus "arm_draaien" en de modi "arm draaien")
+ARM_DRAAI_TEST_HOEK = 20    # (V) graden: arm_draaien stuurt joint 0 naar -HOEK, 0, +HOEK en weer 0
+ARM_DRAAI_TEST_STAP = 2     # (V) graden per tik
+ARM_DRAAI_TEST_TIK = 0.05   # (V) s tussen twee tikken
+ARM_DRAAI_TEST_PAUZE = 1.5  # (V) s stilstaan op elke eindhoek, om te kijken
 KLAUW_OPEN = 40   # tabblad Camera > Grijpbeweging > Opslaan
 KLAUW_DICHT = 0   # tabblad Camera > Grijpbeweging > Opslaan
 ARM_OMLAAG = -40            # (M) joint 1: grijpen
@@ -360,6 +380,7 @@ KALIBRATIE_BESTAND = _os.path.join(MAP, "kalibratie.json")
 LOGBOEK = _os.path.join(MAP, "logboek.txt")
 GRIJP_POSE_BESTAND = _os.path.join(MAP, "grijp_pose.json")   # kameel-houding uit grijp_afstellen.py
 FOTO_MAP = _os.path.join(MAP, "fotos")
+GRIJPLOG = _os.path.normpath(_os.path.join(MAP, "..", "docs", "grijplog.csv"))   # naderen.py: een regel per grijppoging (zie naderen.py)
 SKILLS_BESTAND = _os.path.normpath(_os.path.join(MAP, "..", "control_panel", "app", "petoi_skills.json"))
 # Laatste meting van jullie (Arm hoek test/kalibratie.json, kwkF): 16,8 cm/s, 27 graden/s.
 # kalibratie.py overschrijft dit met een nieuwe meting op de echte mat.

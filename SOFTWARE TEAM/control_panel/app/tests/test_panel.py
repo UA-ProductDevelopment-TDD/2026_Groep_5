@@ -1,9 +1,12 @@
 """Checks for the four-tab control panel and its Camera tab."""
 import gzip
+import io
 import json
 import re
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -600,7 +603,19 @@ class NaderTest(unittest.TestCase):
     """zoeken/naderen.py with a fake panel and faked pictures, and the saved slider values."""
 
     W = {'stap': 0.5, 'klein': 0.3, 'max': 60, 'wacht': 0.4, 'stap_min': 0.1, 'draai_min': 0.1, 'manier': 'stapjes',
-         'stop_lijn': 0.65, 'vooruitkijk': 0, 'achteruit': 0.2, 'pogingen': 2}
+         'stop_lijn': 0.65, 'vooruitkijk': 0, 'achteruit': 0.2, 'pogingen': 2, 'arm_gpp': 0.4, 'arm_max': 20, 'arm_richting': 1,
+         'fijn_zone': 0.25, 'fijn_gpp': 0.1, 'fijn_max': 10, 'fijn_richting': 1, 'tol_x': 10, 'tol_y': 10}
+
+    def setUp(self):
+        self.robot.lichaam_vergeet()
+        self.script._nek['hoek'] = 0
+        self.script._laatste['eind'] = None
+        log = Path(tempfile.mkdtemp()) / 'grijplog.csv'   # naderen_en_grijpen logs: never into the real docs folder
+        patch = mock.patch.object(self.robot.P, 'GRIJPLOG', str(log))
+        patch.start()
+        self.log = log
+        self.addCleanup(patch.stop)
+        self.addCleanup(self.robot.lichaam_vergeet)
 
     @classmethod
     def setUpClass(cls):
@@ -640,14 +655,14 @@ class NaderTest(unittest.TestCase):
             return {'n': len(sent)}
         return vraag
 
-    def run_nader(self, far=('dicht',), near=(), turned=True, w=None):
+    def run_nader(self, far=('dicht',), near=(), turned=True, w=None, arm=False):
         """naderen() with these zones in the search posture and these places in the looking posture: (result, commands).
         self.stappen gets every movement with its duration."""
         sent, self.stappen = [], []
         robot, script = self.robot, self.script
         far_seen, near_seen = iter(far), iter(near)
 
-        def kijk(kleur):
+        def kijk(kleur, mediaan=False):
             posture = [c for c in sent if c in (f'i {robot.P.ARM} 7', f'i {robot.P.ARM} -21')][-1:]
             z = self.place(next(near_seen)) if posture == [f'i {robot.P.ARM} -21'] else self.zicht(True, afstand=next(far_seen))
             script._laatste['z'] = z
@@ -668,7 +683,8 @@ class NaderTest(unittest.TestCase):
                     mock.patch.object(script.draai_naar_blokje, 'draai_naar_blokje',
                                       lambda kleur, kijk, bewogen: turned and bool(kijk(kleur))), \
                     mock.patch.object(script.grijpen, 'teken_doelvak', lambda z, goed: z.beeld):
-                return script.naderen('rood'), sent
+                self.script._nek['hoek'] = 0
+                return script.naderen('rood', arm), sent
         finally:
             for patch in patches:
                 patch.stop()
@@ -677,7 +693,7 @@ class NaderTest(unittest.TestCase):
         return [name for name, _ in self.stappen]
 
     def good(self):
-        return ['goed'] * self.robot.P.DOELVAK_STABIEL
+        return ['goed'] * self.robot.P.NADEREN_GOED_BEELDEN
 
     def test_big_steps_while_far_and_the_arm_goes_back(self):
         P = self.robot.P
@@ -695,31 +711,152 @@ class NaderTest(unittest.TestCase):
         claw = [c for c in sent if c.startswith(f'i {P.KLAUW} ')]
         self.assertEqual(set(claw), {f'i {P.KLAUW} 0'})
 
-    def test_smaller_moves_the_closer_it_gets(self):
-        result, _ = self.run_nader(near=[(0.6, 0.1), (0.6, 0.4), (0.6, 0.62), (0.9, 0.1), (0.9, 0.7), *self.good()])
+    def pose(self, shoulders):
+        """The #pose command lichaam_schuiven sends for these shoulder degrees (knees stay on GRIJP_STAND, 30)."""
+        return '#pose ' + ' '.join(f'{j} {30 + (shoulders if j < 12 else 0)}' for j in range(8, 16))
+
+    def poses(self, sent):
+        return [c for c in sent if c.startswith('#pose ')]
+
+    def test_smaller_walking_steps_the_closer_it_gets_and_smaller_turns(self):
+        result, _ = self.run_nader(near=[(0.6, 0.1), (0.6, 0.4), (0.9, 0.1), (0.9, 0.7), *self.good()])
         self.assertTrue(result)
-        self.assertEqual(self.moves(), ['voor', 'voor', 'voor', 'rechts', 'rechts'])
-        forward, turns = [s for _, s in self.stappen[:3]], [s for _, s in self.stappen[3:]]
-        self.assertTrue(0.3 >= forward[0] > forward[1] > forward[2] >= 0.1, forward)
+        self.assertEqual(self.moves(), ['voor', 'voor', 'rechts', 'rechts'])
+        forward, turns = [s for _, s in self.stappen[:2]], [s for _, s in self.stappen[2:]]
+        self.assertTrue(0.3 >= forward[0] > forward[1] >= 0.1, forward)
         self.assertTrue(0.4 >= turns[0] > turns[1] == 0.1, turns)
 
-    def test_centres_more_strictly_close_by(self):
-        # 0.71 is inside the DOELVAK (0.45 to 0.75), but too far off right in front of it; far away it is fine.
-        result, _ = self.run_nader(near=[(0.71, 0.7), *self.good()])
+    def test_good_means_within_the_pixel_tolerance_of_the_centre_of_the_box(self):
+        # x 192 px is the centre of the box (0.6 x 320); 9.6 px off is still good, 12.8 px off is not (DOELVAK_TOL_X 10)
+        result, _ = self.run_nader(near=[(0.63, 0.7), *self.good()])
+        self.assertTrue(result)
+        self.assertEqual(self.moves(), [])
+        result, _ = self.run_nader(near=[(0.64, 0.7), *self.good()])
         self.assertTrue(result)
         self.assertEqual(self.moves(), ['rechts'])
-        result, _ = self.run_nader(near=[(0.71, 0.05), *self.good()])
+        # y: 168 px is the centre; 0.74 x 240 = 177.6 px is 9.6 px too close = still good, 0.75 = 12 px is not: the body shifts back
+        result, sent = self.run_nader(near=[(0.6, 0.74), *self.good()])
+        self.assertEqual((result, self.poses(sent)), (True, []))
+        result, sent = self.run_nader(near=[(0.6, 0.75), *self.good()])
+        self.assertEqual((result, self.poses(sent)), (True, [self.pose(-1)]))
+
+    def test_good_needs_two_measurements_in_a_row(self):
+        result, _ = self.run_nader(near=['goed', 'links', 'goed', 'goed'])
+        self.assertTrue(result)
+        self.assertEqual(self.moves(), ['links'])
+
+    def test_inside_the_fine_zone_it_never_walks_it_shifts_the_body_in_proportion(self):
+        # y 0.62 is 19.2 px too far (inside FIJN_ZONE_Y 0.25): shoulders +0.1 graden per pixel -> +2, feet stay
+        result, sent = self.run_nader(near=[(0.6, 0.62), *self.good()])
+        self.assertTrue(result)
+        self.assertEqual(self.moves(), [])
+        self.assertEqual(self.poses(sent), [self.pose(2)])
+        self.assertEqual(self.robot.LICHAAM_SCHUIF, 2)   # stays for the grab
+        # too close (0.9 = 48 px): backwards by shifting, never by walking
+        result, sent = self.run_nader(near=[(0.6, 0.9), *self.good()])
+        self.assertEqual((result, self.moves(), self.poses(sent)), (True, [], [self.pose(-5)]))
+
+    def test_outside_the_fine_zone_it_walks_forward_but_never_backwards(self):
+        result, sent = self.run_nader(near=[(0.6, 0.4), *self.good()])      # 0.3 too far: more than 0.25
+        self.assertEqual((result, self.moves(), self.poses(sent)), (True, ['voor'], []))
+        result, sent = self.run_nader(near=[(0.6, 0.5), *self.good()])      # 0.2 too far: inside the fine zone
+        self.assertEqual((result, self.moves(), self.poses(sent)), (True, [], [self.pose(5)]))
+        self.assertNotIn(self.robot.P.CMD_ACHTERUIT, sent)
+
+    def test_shift_is_limited_and_it_gives_up_at_the_limit(self):
+        w = {**self.W, 'fijn_max': 3}
+        result, sent = self.run_nader(near=[(0.6, 0.95)] * 2, w=w)       # 60 px too close: wants -6, may only -3
+        self.assertFalse(result)
+        self.assertEqual((self.moves(), self.poses(sent)), ([], [self.pose(-3)]))
+
+    def test_the_shift_direction_flips_and_is_saved_when_it_makes_it_worse(self):
+        saved = []
+        with mock.patch.object(self.robot, 'fijn_richting_opslaan', saved.append):
+            # 19 px too far -> +2; then 36 px too far (worse by more than 4 px): the sign was wrong -> -1, the shoulders go to -2
+            result, sent = self.run_nader(near=[(0.6, 0.62), (0.6, 0.55), *self.good()])
+        self.assertTrue(result)
+        self.assertEqual(saved, [-1])
+        self.assertEqual(self.poses(sent), [self.pose(2), self.pose(-2)])
+
+    def test_the_shift_is_sent_again_after_the_body_turned(self):
+        # shift +2, then x is off: the body turns (kbalance resets the shoulders), the shift comes back
+        result, sent = self.run_nader(near=[(0.6, 0.62), 'links', *self.good()])
+        self.assertTrue(result)
+        self.assertEqual(self.moves(), ['links'])
+        self.assertEqual(self.poses(sent), [self.pose(2), self.pose(2)])
+
+    def nek(self, sent):
+        """The joint 0 angles that were sent, in order."""
+        return [int(c.split()[2]) for c in sent if c.startswith(f'i {self.robot.P.NEK} ')]
+
+    def test_arm_turns_in_proportion_to_the_pixels_in_one_go(self):
+        # x 0.45 = 48 px left of the box: 0.4 graden per pixel -> -19 in one step (richting +1), the body never turns
+        result, sent = self.run_nader(near=[(0.45, 0.7), *self.good()], arm=True)
+        self.assertTrue(result)
+        self.assertEqual(self.moves(), [])
+        self.assertEqual(self.nek(sent), [-19])
+        self.assertEqual(self.script._nek['hoek'], -19)   # stays on that angle for the grab
+
+    def test_arm_far_off_turns_the_body_first_and_the_arm_goes_back(self):
+        # 0.1 = 160 px left: the needed angle (-64) is outside +-20: the arm to 0 and the body turns a bit
+        result, sent = self.run_nader(near=[(0.1, 0.7), *self.good()], arm=True)
+        self.assertTrue(result)
+        self.assertEqual(self.nek(sent), [0])
+        self.assertEqual(self.moves(), ['links'])
+        self.assertEqual(self.script._nek['hoek'], 0)
+
+    def test_arm_limit_comes_from_the_slider(self):
+        result, sent = self.run_nader(near=[(0.45, 0.7), *self.good()], arm=True, w={**self.W, 'arm_max': 10})
+        self.assertEqual((self.nek(sent), self.moves()), ([0], ['links']))     # -19 would be outside +-10
+        result, sent = self.run_nader(near=[(0.54, 0.7), *self.good()], arm=True, w={**self.W, 'arm_max': 10})
+        self.assertEqual((self.nek(sent), self.moves()), ([-8], []))           # 19.2 px x 0.4 = -7.7 is inside +-10
+
+    def test_arm_direction_flips_and_is_saved_when_a_step_makes_it_worse(self):
+        saved = []
+        with mock.patch.object(self.robot, 'arm_richting_opslaan', saved.append):
+            # 0.7 = 32 px right: +13. Then 48 px right (worse by more than 6.4 px): the sign was wrong, richting -1: 13 - 0.4 x 48 = -6
+            result, sent = self.run_nader(near=[(0.7, 0.7), (0.75, 0.7), *self.good()], arm=True, w={**self.W, 'arm_richting': 1})
+        self.assertTrue(result)
+        self.assertEqual(saved, [-1])
+        self.assertEqual(self.nek(sent), [13, -6])
+
+    def test_arm_scans_before_giving_up_and_finds_the_brick(self):
+        P = self.robot.P
+        missed = [None] * P.DRAAI_KWIJT_BEELDEN
+        result, sent = self.run_nader(near=[*missed, None, (0.6, 0.7), *self.good()], arm=True)   # -15: nothing, +15: seen and in the box
+        self.assertTrue(result)
+        self.assertEqual(self.nek(sent), [-P.ARM_SCAN_HOEK, P.ARM_SCAN_HOEK])
+        self.assertEqual(self.moves(), [])
+
+    def test_arm_scans_the_whole_way_and_ends_on_zero_when_nothing_is_seen(self):
+        P = self.robot.P
+        result, sent = self.run_nader(far=('dicht',) * 4, near=[None] * (P.DRAAI_KWIJT_BEELDEN + 3) + ['ver', *self.good()], arm=True)
+        self.assertTrue(result)
+        self.assertEqual(self.nek(sent), [-P.ARM_SCAN_HOEK, P.ARM_SCAN_HOEK, 0])
+
+    def test_the_arm_angle_is_sent_again_after_the_body_moved(self):
+        # arm -19, then too far (0.3) -> a forward step (kbalance resets joint 0), the angle comes back
+        result, sent = self.run_nader(near=[(0.45, 0.7), (0.6, 0.4), *self.good()], arm=True)
+        self.assertTrue(result)
         self.assertEqual(self.moves(), ['voor'])
+        self.assertEqual(self.nek(sent), [-19, -19])
+
+    def test_without_arm_joint_0_is_never_sent(self):
+        result, sent = self.run_nader(near=['links', 'ver', *self.good()])
+        self.assertTrue(result)
+        self.assertEqual(self.nek(sent), [])
 
     def test_small_moves_until_it_is_in_the_box(self):
-        result, _ = self.run_nader(near=['links', 'ver', 'voorbij', *self.good()])
+        result, sent = self.run_nader(near=['links', 'ver', 'voorbij', *self.good()])
         self.assertTrue(result)
-        self.assertEqual(self.moves(), ['links', 'voor', 'achter'])
+        self.assertEqual(self.moves(), ['links', 'voor'])                  # no 'achter': too close = shifting
+        self.assertEqual(self.poses(sent), [self.pose(-5)])
 
-    def test_out_of_view_after_a_step_forward_steps_back(self):
-        result, _ = self.run_nader(near=['ver', None, *self.good()])
+    def test_out_of_view_after_a_step_forward_shifts_back_instead_of_walking_back(self):
+        result, sent = self.run_nader(near=['ver', None, *self.good()])
         self.assertTrue(result)
-        self.assertEqual(self.moves(), ['voor', 'achter'])
+        self.assertEqual(self.moves(), ['voor'])
+        self.assertEqual(self.poses(sent), [self.pose(-5)])                # FIJN_MAX / 2 backwards
 
     def test_not_yet_visible_takes_a_small_step_from_the_search_posture(self):
         missed = [None] * self.robot.P.DRAAI_KWIJT_BEELDEN
@@ -739,23 +876,25 @@ class NaderTest(unittest.TestCase):
         self.assertFalse(self.stappen)
 
     def look(self, *places):
-        """_kijk() with the camera showing these places: (its answer, pictures taken, pictures thrown away, waits)."""
+        """_kijk() with the camera showing these places: (its answer, pictures taken, the `na` moments asked for, sleeps)."""
         robot, script = self.robot, self.script
-        seen, taken, thrown, waits = iter(places), [], [], []
+        seen, nas, waits = iter(places), [], []
 
-        def zie(kleur):
-            taken.append(1)
+        def zie(kleur, na=None):
+            nas.append(na)
+            robot.LAATSTE_BEELD['tijd'] = 200.0 + len(nas)   # the moment this picture arrived at the server
             return self.place(next(seen))
         script._laatste['stil'] = 100.0
         with mock.patch.object(robot, '_vraag', self.fake_vraag([])), mock.patch.object(robot, 'zie_blokje', zie), \
-                mock.patch.object(robot, 'foto', lambda bewaar=None: thrown.append(1)), \
-                mock.patch.object(script.time, 'sleep', waits.append), mock.patch.object(script.time, 'time', lambda: 100.1):
-            return script._kijk('rood'), len(taken), len(thrown), waits
+                mock.patch.object(script.time, 'sleep', waits.append):
+            return script._kijk('rood'), len(nas), nas, waits
 
-    def test_waits_throws_one_away_and_wants_two_equal_pictures(self):
-        z, taken, thrown, waits = self.look((0.6, 0.5), (0.61, 0.5))     # 3 pixels apart
-        self.assertEqual((z.midden, taken, thrown), ((0.61, 0.5), 2, 1))
-        self.assertAlmostEqual(waits[0], 0.3)                            # 0.4 s after stopping, 0.1 s already gone
+    def test_asks_for_pictures_after_the_stop_and_wants_two_equal_pictures(self):
+        z, taken, nas, waits = self.look((0.6, 0.5), (0.61, 0.5))        # 3 pixels apart
+        self.assertEqual((z.midden, taken), ((0.61, 0.5), 2))
+        self.assertAlmostEqual(nas[0], 100.4)                            # the first picture AFTER stopping + NA_BEWEGING_WACHT (0.4 in the fake panel)
+        self.assertEqual(nas[1], 201.0)                                  # then one newer than the one before
+        self.assertEqual(waits, [])                                      # no fixed wait, nothing thrown away
         z, taken, _, _ = self.look((0.3, 0.5), (0.5, 0.5), None, (0.6, 0.5), (0.6, 0.5))
         self.assertEqual((z.midden, taken), ((0.6, 0.5), 5))
 
@@ -865,30 +1004,32 @@ class NaderTest(unittest.TestCase):
             self.assertEqual([c for c in sent if c in (P.CMD_LINKS, P.CMD_RECHTS, P.CMD_ACHTERUIT)],
                              [command] * P.NADEREN_ZOEKDRAAIEN)
 
-    def test_searches_backwards_first_when_it_was_in_the_middle(self):
+    def test_searches_backwards_first_when_it_was_in_the_middle_by_shifting_not_walking(self):
         P = self.robot.P
         _, sent = self.search(0.62)
         moves = [c for c in sent if c in (P.CMD_LINKS, P.CMD_RECHTS, P.CMD_ACHTERUIT)]
-        self.assertEqual(moves, [P.CMD_ACHTERUIT] + [P.CMD_RECHTS] * (P.NADEREN_ZOEKDRAAIEN - 1))
+        self.assertEqual(moves, [P.CMD_RECHTS] * (P.NADEREN_ZOEKDRAAIEN - 1))        # never CMD_ACHTERUIT
+        self.assertEqual(self.poses(sent), [self.pose(-5)])                           # FIJN_MAX / 2 back, once
 
     def test_backs_up_until_it_sees_a_brick_that_was_too_close(self):
         walked = []
         pictures = iter([self.zicht(False), self.zicht(True, y=0.55)])
         with mock.patch.object(self.script, '_doorlopen', lambda kleur, einde: walked.append(1) or 'dichtbij'), \
                 mock.patch.object(self.script, '_teken', lambda z, lijn: z.beeld), \
-                mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde: True), \
+                mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde, arm=False: True), \
                 mock.patch.object(self.script, '_kijk_zoek', lambda kleur: next(pictures)), \
                 mock.patch.object(self.script.draai_naar_blokje, 'draai_naar_blokje',
                                   lambda kleur, kijk, bewogen: self.script._laatste.update(z=self.zicht(True, y=0.2)) or True):
             result, sent = self.run_nader_plain()
         self.assertTrue(result)
-        self.assertEqual(sent.count(self.robot.P.CMD_ACHTERUIT), 2)
+        self.assertEqual(sent.count(self.robot.P.CMD_ACHTERUIT), 0)                  # shifting, never walking back
+        self.assertEqual(self.poses(sent), [self.pose(-2), self.pose(-5)])           # FIJN_MAX x 1/4 (2.5 -> 2) and x 2/4, until it is seen again
         self.assertEqual(walked, [1])   # afterwards only small steps
 
     def test_not_in_the_looking_posture_and_under_the_claw_backs_up(self):
         looks = iter([None, True])
         pictures = iter([self.zicht(False), self.zicht(True, y=0.55)])
-        with mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde: next(looks)), \
+        with mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde, arm=False: next(looks)), \
                 mock.patch.object(self.script, '_kijk_zoek', lambda kleur: next(pictures)), \
                 mock.patch.object(self.script, '_was_dichtbij', lambda: True), \
                 mock.patch.object(self.script, '_teken', lambda z, lijn: z.beeld), \
@@ -897,18 +1038,30 @@ class NaderTest(unittest.TestCase):
             result, sent = self.run_nader_plain()
         self.assertTrue(result)
         moves = [c for c in sent if c in (self.robot.P.CMD_VOORUIT, self.robot.P.CMD_ACHTERUIT)]
-        self.assertEqual(moves, [self.robot.P.CMD_ACHTERUIT])
+        self.assertEqual(moves, [])                                                  # no walking back: one shift
+        self.assertEqual(self.poses(sent), [self.pose(-2)])
 
-    def approach_and_grab(self, approached, grabbed, attempts=2):
+    def approach_and_grab(self, approached, grabbed, attempts=2, arm=False):
         """naderen_en_grijpen() with these answers of naderen() and grijpen_naar_bakje(): (result, calls in order)."""
         calls, approached, grabbed = [], iter(approached), iter(grabbed)
         script = self.script
         with mock.patch.object(self.robot, '_vraag', self.fake_vraag([], {**self.W, 'pogingen': attempts})), \
-                mock.patch.object(script, 'naderen', lambda kleur: calls.append('nader') or next(approached)), \
+                mock.patch.object(script, 'naderen', lambda kleur, arm=False: calls.append('nader') or next(approached)), \
                 mock.patch.object(script.grijpen_naar_bakje, 'grijpen_naar_bakje',
                                   lambda kleur: calls.append('grijp') or next(grabbed)), \
                 mock.patch.object(script, '_weer_in_beeld', lambda kleur: calls.append('kijk')):
-            return script.naderen_en_grijpen('rood'), calls
+            return script.naderen_en_grijpen('rood', arm), calls
+
+    def test_the_arm_stays_turned_during_the_grab_and_goes_back_afterwards(self):
+        sent = []
+        self.script._nek['hoek'] = 6
+        with mock.patch.object(self.robot, '_vraag', self.fake_vraag(sent, self.W)), \
+                mock.patch.object(self.script, 'naderen', lambda kleur, arm=False: True), \
+                mock.patch.object(self.script.grijpen_naar_bakje, 'grijpen_naar_bakje',
+                                  lambda kleur: sent.append('GRIJP') or True):
+            self.assertTrue(self.script.naderen_en_grijpen('rood', arm=True))
+        self.assertEqual(sent, ['GRIJP', f'i {self.robot.P.NEK} 0'])   # joint 0 is only sent AFTER the grab
+        self.assertEqual(self.script._nek['hoek'], 0)
 
     def test_approaches_and_grabs_until_it_is_in_the_bin(self):
         self.assertEqual(self.approach_and_grab([True], [True]), (True, ['nader', 'grijp']))
@@ -935,16 +1088,107 @@ class NaderTest(unittest.TestCase):
             path = Path(folder) / 'parameters.py'
             path.write_bytes(naderzone.PARAMETERS.read_bytes())
             changed = {'stap': 0.7, 'klein': 0.15, 'max': 120, 'wacht': 0.6, 'stap_min': 0.08, 'draai_min': 0.12,
-                       'manier': 'stapjes', 'stop_lijn': 0.7, 'vooruitkijk': 1.5, 'achteruit': 0.3, 'pogingen': 3}
+                       'manier': 'stapjes', 'stop_lijn': 0.7, 'vooruitkijk': 1.5, 'achteruit': 0.3, 'pogingen': 3,
+                       'arm_gpp': 0.5, 'arm_max': 25, 'arm_richting': -1, 'fijn_zone': 0.3, 'fijn_gpp': 0.2, 'fijn_max': 8,
+                       'fijn_richting': -1, 'tol_x': 12, 'tol_y': 14}
             naderzone.save(changed, path)
             self.assertEqual(naderzone.saved(path), changed)
+            naderzone.save({**changed, 'arm_richting': 1, 'fijn_richting': 1, 'stap': 0.4}, path, only=['arm_richting'])   # only that line changes
+            self.assertEqual(naderzone.saved(path), {**changed, 'arm_richting': 1})
+            naderzone.save({**changed, 'fijn_richting': 1}, path, only=['fijn_richting'])
+            self.assertEqual(naderzone.saved(path)['fijn_richting'], 1)
             self.assertEqual(path.read_bytes().count(b'\n'), naderzone.PARAMETERS.read_bytes().count(b'\n'))
         with TestClient(server.app) as client:
             server.nader_live = naderzone.Live()
             self.assertEqual(client.get('/api/nader').json(), real)
             self.assertEqual(client.post('/api/nader', json={'values': {**real, 'max': 45}}).json()['max'], 45)
             self.assertEqual(client.post('/api/nader', json={'values': {**real, 'stap': 9}}).status_code, 400)
+            partial = {key: value for key, value in real.items() if key not in ('arm_richting', 'fijn_richting')}   # what the page sends
+            answer = client.post('/api/nader', json={'values': partial}).json()
+            self.assertEqual((answer['arm_richting'], answer['fijn_richting']), (real['arm_richting'], real['fijn_richting']))
             server.nader_live = naderzone.Live()
+            with tempfile.TemporaryDirectory() as folder:   # the script learned a direction: set it live and write only that line
+                path = Path(folder) / 'parameters.py'
+                path.write_bytes(naderzone.PARAMETERS.read_bytes())
+                server.nader_live = naderzone.Live(path)
+                self.assertEqual(client.post('/api/nader/richting', json={'what': 'fijn', 'richting': -real['fijn_richting']}).json()['fijn_richting'],
+                                 -real['fijn_richting'])
+                self.assertEqual(naderzone.saved(path), {**real, 'fijn_richting': -real['fijn_richting']})
+                self.assertEqual(client.post('/api/nader/richting', json={'what': 'arm', 'richting': 2}).status_code, 400)
+            server.nader_live = naderzone.Live()
+
+    def test_the_centre_of_gravity_of_the_coloured_pixels_not_the_middle_of_the_frame(self):
+        import numpy
+        P = self.robot.P
+        image = numpy.full((240, 320, 3), 128, numpy.uint8)
+        image[100:110, 50:110] = (0, 0, 255)     # an L of red pixels: a strip on top ...
+        image[110:140, 50:60] = (0, 0, 255)      # ... and a column on the left: the frame is 60 x 40 but the weight is top left
+        w = {'erode': 0, 'dilateer': 0, 'ver_erode': 0, 'soepeler': 20}
+        z = self.robot.Zicht('rood', image, w, {'rood': P.KLEURGRENZEN['rood']}, [], ('rood', 50, 100, 60, 40, 'dicht'), None, 'dicht', None, (0.25, 0.5))
+        x, y = self.script._zwaartepunt(z)
+        rows, cols = numpy.nonzero((image == (0, 0, 255)).all(axis=2))
+        self.assertAlmostEqual(x, cols.mean(), delta=0.01)
+        self.assertAlmostEqual(y, rows.mean(), delta=0.01)
+        self.assertGreater(abs(x - 80), 5)       # the middle of the frame (80, 120) is far off
+        self.assertGreater(abs(y - 120), 5)
+
+    def measure(self, places, centres):
+        """_kijk_mediaan() on these pictures, each with its own centre of gravity (x, y in pixels): (the Zicht, the `na` values asked)."""
+        seen, nas, centres = iter(places), [], iter(centres)
+
+        def zie(kleur, na=None):
+            nas.append(na)
+            self.robot.LAATSTE_BEELD['tijd'] = 300.0 + len(nas)
+            return self.place(next(seen))
+        self.script._laatste['stil'] = 100.0
+        with mock.patch.object(self.robot, '_vraag', self.fake_vraag([])), mock.patch.object(self.robot, 'zie_blokje', zie), \
+                mock.patch.object(self.script, '_zwaartepunt', lambda z: next(centres)):
+            return self.script._kijk_mediaan('rood'), nas
+
+    def test_a_measurement_is_the_median_of_three_pictures_each_newer_than_the_last(self):
+        z, nas = self.measure(['goed'] * 3, [(190, 160), (300, 170), (194, 164)])    # one outlier
+        self.assertEqual((z.midden[0] * 320, z.midden[1] * 240), (194.0, 164.0))
+        self.assertAlmostEqual(nas[0], 100.4)                  # the first after stopping + NA_BEWEGING_WACHT
+        self.assertEqual(nas[1:], [301.0, 302.0])              # then always newer than the one before
+        self.assertEqual(z.richting, 'midden')
+
+    def test_seen_in_less_than_half_of_the_pictures_counts_as_not_seen(self):
+        z, _ = self.measure(['goed', None, None], [(190, 160)])
+        self.assertIsNone(z.vlek)
+        z, _ = self.measure(['goed', None, 'goed'], [(190, 160), (192, 164)])         # 2 of 3 is enough
+        self.assertEqual((z.midden[0] * 320, z.midden[1] * 240), (191.0, 162.0))
+
+    def test_every_grab_attempt_is_logged_in_the_csv(self):
+        import csv
+        script = self.script
+        script._log_grijp('rood', True, -12, 3, (4.2, -7.6))
+        script._log_grijp('rood', False, 0, -2, None)
+        with open(self.log, newline='', encoding='utf-8') as file:
+            rows = list(csv.reader(file))
+        self.assertEqual(rows[0], script.LOG_KOP)
+        self.assertEqual(len(rows), 3)                                                # the header only once
+        self.assertEqual(rows[1][1:], ['rood', '4', '-8', '-12', '3', 'ja'])
+        self.assertEqual(rows[2][1:], ['rood', '', '', '0', '-2', 'nee'])
+
+    def test_a_log_that_cannot_be_written_does_not_stop_the_script(self):
+        with mock.patch.object(self.robot.P, 'GRIJPLOG', str(self.log.parent)):       # a folder, not a file: open() fails
+            self.script._log_grijp('rood', True, 0, 0, (0, 0))
+
+    def test_the_grab_is_logged_with_arm_shift_and_final_deviation(self):
+        import csv
+        sent = []
+        self.script._nek['hoek'] = 6
+        self.robot.lichaam_vergeet()
+        self.script._laatste['eind'] = (3.0, -5.0)
+        with mock.patch.object(self.robot, '_vraag', self.fake_vraag(sent, self.W)), \
+                mock.patch.object(self.script, 'naderen', lambda kleur, arm=False: self.robot.lichaam_schuiven(4) and True), \
+                mock.patch.object(self.script.grijpen_naar_bakje, 'grijpen_naar_bakje', lambda kleur: True):
+            self.assertTrue(self.script.naderen_en_grijpen('rood', arm=True))
+        with open(self.log, newline='', encoding='utf-8') as file:
+            rows = list(csv.reader(file))
+        self.assertEqual(rows[1][1:], ['rood', '3', '-5', '6', '4', 'ja'])
+        self.assertEqual(self.poses(sent)[-1], self.pose(0))                          # after the grab the shift goes back
+        self.assertEqual((self.robot.LICHAAM_SCHUIF, self.script._nek['hoek']), (0, 0))
 
     def test_every_control_is_in_the_page(self):
         page = (PANEL / 'index.html').read_text(encoding='utf-8')
@@ -1062,7 +1306,7 @@ class VolgenTest(unittest.TestCase):
         from unittest import mock
         limits = {k: [(tuple(a), tuple(b)) for a, b in v] for k, v in kleuren.saved_limits().items()}
         walks = []
-        patches = [mock.patch.object(self.robot, 'foto', lambda bewaar=None: image.copy()),
+        patches = [mock.patch.object(self.robot, 'foto', lambda bewaar=None, na=None, meld=None: image.copy()),
                    mock.patch.object(self.robot, 'zoekinstellingen', lambda: dict(inst)),
                    mock.patch.object(self.robot, 'kleurgrenzen', lambda: limits),
                    mock.patch.object(self.robot, 'vooruit', lambda seconden: walks.append(seconden)),
@@ -1835,6 +2079,215 @@ class PanelRoutesTest(unittest.TestCase):
             bad = client.get('/api/camera/address', params={'text': 'not an address'})
             self.assertEqual(bad.status_code, 400)
             self.assertIn('IP address', bad.json()['detail'])
+
+
+def jpeg(n):
+    """A fake picture: the start and end markers around n-filled bytes."""
+    return b'\xff\xd8' + bytes([n]) * 5 + b'\xff\xd9'
+
+
+class CameraStreamTest(unittest.TestCase):
+    """camera.Stream: the server reads the XIAO's MJPEG stream and keeps the newest picture with its time; fed by a fake stream."""
+
+    def make(self):
+        import queue
+        feed = queue.Queue()
+
+        def opener(url):
+            while True:
+                chunk = feed.get()
+                if chunk is None:
+                    return
+                if isinstance(chunk, Exception):
+                    raise chunk
+                yield chunk
+        clock = [100.0]
+        stream = camera.Stream(opener=opener, clock=lambda: clock[0])
+        self.addCleanup(stream.stop)
+        self.addCleanup(feed.put, None)
+        return stream, feed, clock
+
+    def test_keeps_the_newest_picture_with_its_time_age_and_fps(self):
+        stream, feed, clock = self.make()
+        stream.start('http://camera/stream')
+        feed.put(b'junk' + jpeg(1))
+        self.assertEqual(stream.get(timeout=2)[:2], (jpeg(1), 100.0))
+        clock[0] = 100.1
+        feed.put(jpeg(2)[:4])                                    # a picture that arrives in two pieces
+        feed.put(jpeg(2)[4:] + jpeg(3)[:3])
+        got, arrived, age, fps = stream.get(na=100.05, timeout=2)
+        self.assertEqual((got, arrived), (jpeg(2), 100.1))       # the first picture AFTER 100.05
+        clock[0] = 100.2
+        feed.put(jpeg(3)[3:])
+        got, arrived, age, fps = stream.get(na=100.15, timeout=2)
+        self.assertEqual((got, arrived), (jpeg(3), 100.2))
+        clock[0] = 100.5
+        got, arrived, age, fps = stream.get(timeout=2)
+        self.assertAlmostEqual(age, 300, delta=1)
+        self.assertAlmostEqual(fps, 10, delta=0.5)
+
+    def test_waits_for_a_picture_after_the_given_moment(self):
+        stream, feed, clock = self.make()
+        stream.start('http://camera/stream')
+        feed.put(jpeg(1))
+        self.assertEqual(stream.get(timeout=2)[0], jpeg(1))
+        result = []
+        waiter = threading.Thread(target=lambda: result.append(stream.get(na=100.5, timeout=3)))
+        waiter.start()
+        clock[0] = 100.4
+        feed.put(jpeg(2))                                        # before 100.5: not good enough
+        time.sleep(0.1)
+        self.assertEqual(result, [])
+        clock[0] = 100.6
+        feed.put(jpeg(3))
+        waiter.join(3)
+        self.assertEqual(result[0][:2], (jpeg(3), 100.6))
+
+    def test_nothing_without_a_stream_and_after_stop(self):
+        stream, feed, clock = self.make()
+        self.assertIsNone(stream.get(timeout=0.2))
+        stream.start('http://camera/stream')
+        feed.put(jpeg(1))
+        self.assertIsNotNone(stream.get(timeout=2))
+        stream.stop()
+        self.assertIsNone(stream.get(timeout=0.2))
+
+    def test_reconnects_when_the_stream_drops(self):
+        stream, feed, clock = self.make()
+        with mock.patch.object(camera, 'RETRY_PAUSE', 0.01):
+            stream.start('http://camera/stream')
+            feed.put(OSError('stream reset'))
+            feed.put(jpeg(7))                                    # the second connection reads on
+            self.assertEqual(stream.get(timeout=3)[0], jpeg(7))
+
+    def test_the_browser_stream_passes_every_new_picture_on_and_ends_on_stop(self):
+        stream, feed, clock = self.make()
+        stream.start('http://camera/stream')
+        feed.put(jpeg(1))
+        stream.get(timeout=2)
+        parts = stream.mjpeg()
+        first = next(parts)
+        self.assertTrue(first.startswith(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: 9\r\n\r\n'))
+        self.assertIn(jpeg(1), first)
+        clock[0] = 100.1
+        feed.put(jpeg(2))
+        self.assertIn(jpeg(2), next(parts))
+        stream.stop()
+        self.assertEqual(list(parts), [])
+
+    def test_routes_photo_from_the_stream_and_capture_as_a_fallback(self):
+        stream, feed, clock = self.make()
+        real = server.camera_stream
+        server.camera_stream = stream
+        self.addCleanup(setattr, server, 'camera_stream', real)
+        with TestClient(server.app) as client:
+            self.addCleanup(client.post, '/api/camera/connected', json={'address': None})
+            client.post('/api/camera/connected', json={'address': '192.168.1.50'})
+            feed.put(jpeg(1))
+            reply = client.get('/api/camera/photo')
+            self.assertEqual((reply.content, reply.headers['x-beeld-bron'], reply.headers['x-beeld-tijd']), (jpeg(1), 'stream', '100.000000'))
+            self.assertIn('x-beeld-leeftijd-ms', reply.headers)
+            self.assertIn('x-beeld-fps', reply.headers)
+            answer = mock.Mock(content=b'CAPTURE', raise_for_status=lambda: None)
+            with mock.patch.object(server, 'PHOTO_WAIT', 0.05), mock.patch.object(server.httpx, 'get', lambda url, timeout=0: answer):
+                late = client.get('/api/camera/photo', params={'na': 1e12})   # no picture after that moment ever comes
+            self.assertEqual((late.content, late.headers['x-beeld-bron']), (b'CAPTURE', 'capture'))
+
+
+class LichaamTest(unittest.TestCase):
+    """robot.lichaam_schuiven: the shoulders (joints 8-11) go together, and the shift stays in every grab frame."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(naderzone.PARAMETERS.parent))
+        try:
+            import robot
+            cls.robot = robot
+        finally:
+            del sys.path[0]
+
+    def setUp(self):
+        self.sent = []
+        patch = mock.patch.object(self.robot, 'stuur', lambda cmd, wacht=0.0: self.sent.append(cmd))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.robot.lichaam_vergeet()
+        self.addCleanup(self.robot.lichaam_vergeet)
+
+    def test_only_the_shoulders_move_and_the_feet_stay(self):
+        self.assertEqual(self.robot.lichaam_schuiven(4), 4)
+        self.assertEqual(self.sent, ['#pose 8 34 9 34 10 34 11 34 12 30 13 30 14 30 15 30'])
+        self.assertEqual(self.robot.LICHAAM_SCHUIF, 4)
+        self.assertTrue(self.robot.lichaam_terug())
+        self.assertEqual(self.sent[-1], '#pose 8 30 9 30 10 30 11 30 12 30 13 30 14 30 15 30')
+        self.assertFalse(self.robot.lichaam_terug())                                  # nothing to undo: nothing sent
+
+    def test_the_shift_adds_to_every_grab_frame(self):
+        frame = {1: -40, 2: 40, 8: 60, 9: 61, 10: 62, 11: 63, 12: -10, 13: -11, 14: -12, 15: -13}
+        self.robot.lichaam_schuiven(3)
+        del self.sent[:]
+        self.robot.grijp_frame_sturen(frame)
+        self.assertEqual(self.sent, ['i 1 -40 2 40', '#pose 8 63 9 64 10 65 11 66 12 -10 13 -11 14 -12 15 -13'])
+        self.robot.lichaam_vergeet()
+        del self.sent[:]
+        self.robot.grijp_frame_sturen(frame)
+        self.assertEqual(self.sent[1], '#pose 8 60 9 61 10 62 11 63 12 -10 13 -11 14 -12 15 -13')   # no shift: as before
+
+    def test_the_naar_voor_slide_goes_on_top_of_the_shift(self):
+        basis = {j: 30 for j in range(8, 16)}
+        self.robot.lichaam_schuiven(2)
+        del self.sent[:]
+        with mock.patch.object(self.robot.P, 'NAAR_VOOR_TIK', 1.0):                   # one step: the end value at once
+            self.robot._schuif(basis, 0, 5, 1.0, 'test')
+        self.assertEqual(self.sent, ['#pose 8 37 9 37 10 37 11 37 12 30 13 30 14 30 15 30'])    # 30 + 5 (naar voor) + 2 (shift)
+
+    def test_kup_clears_the_shift(self):
+        self.robot.lichaam_schuiven(4)
+        with mock.patch.object(self.robot, 'gyro_voor', lambda actie: None), mock.patch.object(self.robot.P, 'WACHT_NA_KUP', 0):
+            self.robot.rechtstaan()
+        self.assertEqual(self.robot.LICHAAM_SCHUIF, 0)
+
+
+class FotoTest(unittest.TestCase):
+    """robot.foto(na=...) and what it reports in OUTPUT."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(naderzone.PARAMETERS.parent))
+        try:
+            import robot
+            cls.robot = robot
+        finally:
+            del sys.path[0]
+
+    def photo(self, **kwargs):
+        import contextlib
+        import cv2
+        import numpy
+        asked = []
+        data = cv2.imencode('.jpg', numpy.zeros((4, 4, 3), numpy.uint8))[1].tobytes()
+        headers = {'X-Beeld-Tijd': '123.5', 'X-Beeld-Leeftijd-Ms': '85', 'X-Beeld-Fps': '12.34', 'X-Beeld-Bron': 'stream'}
+
+        def verzoek(pad, data_=None, ruw=None, type='x', kop=None):
+            asked.append(pad)
+            kop.update(headers)
+            return data
+        out = io.StringIO()
+        with mock.patch.object(self.robot, '_verzoek', verzoek), contextlib.redirect_stdout(out):
+            beeld = self.robot.foto(bewaar=False, **kwargs)
+        return beeld, asked, out.getvalue(), self.robot.beeld_info()
+
+    def test_na_is_passed_on_and_the_age_and_fps_are_printed(self):
+        beeld, asked, printed, info = self.photo(na=120.25)
+        self.assertEqual(beeld.shape, (4, 4, 3))
+        self.assertEqual(asked, ['/api/camera/photo?na=120.250000'])
+        self.assertIn('85 ms oud', printed)
+        self.assertIn('12.3 beelden per seconde', printed)
+        self.assertEqual((info['tijd'], info['leeftijd_ms'], info['bron']), (123.5, 85.0, 'stream'))
+
+    def test_a_plain_photo_is_the_newest_one_and_prints_nothing(self):
+        _, asked, printed, _ = self.photo()
+        self.assertEqual((asked, printed), (['/api/camera/photo'], ''))
 
 
 if __name__ == '__main__':

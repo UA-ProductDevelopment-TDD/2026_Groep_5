@@ -10,6 +10,8 @@ import ipaddress
 import json
 import os
 import re
+import threading
+import time
 from pathlib import Path
 
 # The team's scripts keep the camera address here; reading it avoids a second copy that drifts.
@@ -91,6 +93,107 @@ def save_settings(values, path=PARAMETERS):
     temporary.write_bytes(''.join(lines).encode('utf-8'))
     os.replace(temporary, path)
     return values
+
+
+SOI, EOI = b'\xff\xd8', b'\xff\xd9'   # start and end of a JPEG: the MJPEG stream is JPEGs one after the other
+FPS_SMOOTHING = 0.2                    # weight of the newest interval in the frames-per-second average
+RETRY_PAUSE = 1.0                      # s before the reader connects again after the stream dropped
+
+
+def _open_stream(url):
+    """The chunks of bytes of the MJPEG stream at url (httpx; ends or raises when the stream drops)."""
+    import httpx
+    with httpx.stream('GET', url, timeout=httpx.Timeout(5, read=5)) as reply:
+        reply.raise_for_status()
+        yield from reply.iter_bytes()
+
+
+class Stream:
+    """Reads the XIAO's MJPEG stream in a background thread and keeps the newest picture with the time it arrived.
+
+    The Camera tab shows this stream through the server (mjpeg()), so the XIAO only has one stream connection. Scripts get
+    pictures from get(): the newest one, or the first one that arrived after a given moment (na)."""
+
+    def __init__(self, opener=_open_stream, clock=time.time):
+        self.opener, self.clock = opener, clock
+        self.condition = threading.Condition()
+        self.url, self.generation = None, 0
+        self.jpeg, self.arrived, self.fps, self.count = None, None, 0.0, 0
+
+    def start(self, url):
+        """Read this stream from now on (a new url, or None to stop); the old picture is dropped."""
+        with self.condition:
+            if url == self.url:
+                return
+            self.url, self.generation = url, self.generation + 1
+            self.jpeg, self.arrived, self.fps = None, None, 0.0
+            self.condition.notify_all()
+            generation = self.generation
+        if url:
+            threading.Thread(target=self._read, args=(url, generation), daemon=True).start()
+
+    def stop(self):
+        self.start(None)
+
+    def _current(self, generation):
+        return self.generation == generation
+
+    def _read(self, url, generation):
+        while self._current(generation):
+            try:
+                buffer = b''
+                for chunk in self.opener(url):
+                    if not self._current(generation):
+                        return
+                    buffer += chunk
+                    while True:
+                        start = buffer.find(SOI)
+                        end = buffer.find(EOI, start + 2) if start >= 0 else -1
+                        if start < 0 or end < 0:
+                            buffer = buffer[start:] if start >= 0 else buffer[-1:]   # keep a half picture (or a lone 0xff)
+                            break
+                        self._store(buffer[start:end + 2], generation)
+                        buffer = buffer[end + 2:]
+            except Exception:   # the XIAO went away or reset: try again below
+                pass
+            if self._current(generation):
+                time.sleep(RETRY_PAUSE)
+
+    def _store(self, jpeg, generation):
+        now = self.clock()
+        with self.condition:
+            if not self._current(generation):
+                return
+            if self.arrived is not None and now > self.arrived:
+                rate = 1.0 / (now - self.arrived)
+                self.fps = rate if self.fps == 0 else self.fps + FPS_SMOOTHING * (rate - self.fps)
+            self.jpeg, self.arrived, self.count = jpeg, now, self.count + 1
+            self.condition.notify_all()
+
+    def get(self, na=None, timeout=5.0):
+        """(jpeg, arrived, age_ms, fps) of the newest picture; with na the first picture that arrived AFTER that time. None if none
+        came within timeout s (no stream, or it dropped)."""
+        end = time.monotonic() + timeout
+        with self.condition:
+            while self.jpeg is None or (na is not None and self.arrived <= na):
+                left = end - time.monotonic()
+                if left <= 0 or not self.url:
+                    return None
+                self.condition.wait(left)
+            return self.jpeg, self.arrived, (self.clock() - self.arrived) * 1000.0, self.fps
+
+    def mjpeg(self):
+        """For the browser: the pictures as a multipart/x-mixed-replace stream; ends when the stream is stopped or changed."""
+        with self.condition:
+            generation, last = self.generation, None
+        while self._current(generation):
+            with self.condition:
+                while self._current(generation) and (self.jpeg is None or self.arrived == last):
+                    self.condition.wait(1.0)
+                if not self._current(generation):
+                    return
+                jpeg, last = self.jpeg, self.arrived
+            yield b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n' % len(jpeg) + jpeg + b'\r\n'
 
 
 def default_source(path=PARAMETERS):

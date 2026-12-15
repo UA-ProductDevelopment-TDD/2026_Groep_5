@@ -67,7 +67,7 @@ async function send(name, value) {
 
 function reloadStream() {
   // A new query string makes the browser open a fresh connection instead of reusing the old frame.
-  $('cameraImage').src = `${camera.stream}?t=${Date.now()}`;
+  $('cameraImage').src = `/api/camera/stream?t=${Date.now()}`;   // the server passes on the XIAO's stream
 }
 
 async function connect(event) {
@@ -81,14 +81,14 @@ async function connect(event) {
     return;
   }
   camera = address;
-  tellServer(camera.host);
   status(`Connecting to ${camera.host}…`);
+  await tellServer(camera.host);
   $('cameraDisconnect').disabled = $('cameraSnapshot').disabled = $('cameraSave').disabled = false;
   const image = $('cameraImage');
   image.onload = () => { image.hidden = false; $('cameraEmpty').hidden = true; status(`Connected to ${camera.host}.`); };
   image.onerror = () => {
     if (!camera) return;
-    status(`No picture from ${camera.stream}. Is the XIAO on, on the same Wi-Fi, and not streaming to another viewer?`, true);
+    status(`No picture from ${camera.stream} (through the server). Is the XIAO on, on the same Wi-Fi, and not streaming to another viewer?`, true);
   };
   reloadStream();
   try {
@@ -135,9 +135,10 @@ async function save() {
 }
 
 // The Python scripts tab takes its photos from the camera shown here, so the server needs to know which one.
+// The server also reads the XIAO's stream from then on (the XIAO has just that one stream connection), so tell it BEFORE the picture is asked for.
 function tellServer(host) {
-  fetch('/api/camera/connected', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({address: host})})
-    .catch(() => status('The control panel server did not answer; Python scripts cannot take photos.', true));
+  return fetch('/api/camera/connected', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({address: host})})
+    .catch(() => status('The control panel server did not answer; the camera picture and Python scripts need it.', true));
 }
 
 function disconnect(tell = true) {
