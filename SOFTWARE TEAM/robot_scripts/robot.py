@@ -60,6 +60,7 @@ Lezen
   verbinding()          "ble" of "serial": hoe het tabblad Robot met de Bittle verbonden is (f-rijen komen alleen via serial)
   foto(bewaar=None, na=None)  het nieuwste beeld van de stream van het paneel als OpenCV-beeld (BGR); bewaard in fotos/ (bewaar=False: niet).
                         na=tijdstip: het eerste beeld dat NA dat moment binnenkwam. beeld_info() = leeftijd, fps en bron van het laatste beeld.
+                        robot.py leest die stream zelf in de achtergrond (P.BEELD_STREAM): een foto ligt meteen klaar, elke foto() is een nieuw beeld.
   kleurgrenzen()        de HSV-grenzen van de schuifjes in het tabblad Camera, op dit moment
   zoekinstellingen()    alle schuifjes van Zoekhouding en zones (kijkzone, scheiding ver/dicht, min. oppervlak, ruisfilter)
   zoek_instellen(**w)   zet schuifjes van Zoekhouding en zones (bv. doellijn=0.77); Opslaan in het paneel zet ze in parameters.py
@@ -69,19 +70,21 @@ Lezen
 
 Paneel
   toon(beeld)           een afbeelding tonen in OUTPUT (OpenCV-beeld, JPEG/PNG-bytes of bestandspad)
-  toon_live(beeld)      vervangt het live beeld boven OUTPUT (voor lussen)
+  toon_live(beeld)      vervangt het live beeld boven OUTPUT (voor lussen); gaat in de achtergrond, de lus wacht er niet op (P.LIVE_ACHTERGROND)
   vraag(tekst)          wacht op een antwoord dat je typt in het invoerveld onder OUTPUT
 
   controleer(robot, camera)   stopt met een duidelijke uitleg als wat het script nodig heeft niet verbonden is
 
 Dit is een hulpbestand, geen script: het staat niet in de lijst van het paneel.
 """
+import atexit
+import http.client
 import json
 import os
+import threading
 import time
 from collections import namedtuple
-import urllib.error
-import urllib.request
+import urllib.parse
 
 import parameters as P
 
@@ -106,34 +109,79 @@ def bakje_leeg():
 
 
 # ------------------------------------------------------------------ verbinding met het paneel
+_ADRES = urllib.parse.urlsplit(PANEEL)
+_HOST, _POORT, _BASIS = _ADRES.hostname or "127.0.0.1", _ADRES.port or 80, _ADRES.path.rstrip("/")
+_DRAAD = threading.local()   # per thread 1 blijvende verbinding met het paneel (de waakhond en toon_live praten vanuit een eigen thread)
+_NIET_BEREIKT = f"Het bedieningspaneel antwoordt niet op {PANEEL}. Start het met 'Start control panel.cmd'."
+
+
+def _verbinding():
+    """De blijvende verbinding van deze thread met het paneel; een nieuwe als ze er nog niet is of P.PANEEL_HOUD_OPEN s niet gebruikt werd
+    (het paneel sluit een stille verbinding zelf na 5 s)."""
+    verbinding = getattr(_DRAAD, "verbinding", None)
+    if verbinding is not None and time.monotonic() - _DRAAD.gebruikt > P.PANEEL_HOUD_OPEN:
+        verbinding.close()
+        verbinding = None
+    if verbinding is None:
+        verbinding = _DRAAD.verbinding = http.client.HTTPConnection(_HOST, _POORT, timeout=P.PANEEL_TIMEOUT)
+    return verbinding
+
+
 def _verzoek(pad, data=None, ruw=None, type="application/json", kop=None):
     """Praat met het paneel. data = JSON-bericht (POST), ruw = bytes (POST). Geeft de bytes van het antwoord.
-    kop = een dict: de kopregels van het antwoord komen erin (voor foto())."""
+    kop = een dict: de kopregels van het antwoord komen erin (voor foto()).
+    De verbinding blijft open voor het volgende verzoek: geen nieuwe verbinding per verzoek (dat maakte elk beeld trager)."""
     if ruw is not None:
         inhoud = ruw
     elif data is not None:
         inhoud = json.dumps(data).encode()
     else:
         inhoud = None
-    verzoek = urllib.request.Request(PANEEL + pad, method="GET" if inhoud is None else "POST", data=inhoud,
-                                     headers={"Content-Type": type})
-    try:
-        with urllib.request.urlopen(verzoek, timeout=P.PANEEL_TIMEOUT) as antwoord:
-            if kop is not None:
-                kop.update(antwoord.headers.items())
-            return antwoord.read()
-    except urllib.error.HTTPError as fout:
+    for poging in (1, 2):
+        verbinding = _verbinding()
+        hergebruikt = verbinding.sock is not None
         try:
-            uitleg = json.loads(fout.read()).get("detail", "")
-        except ValueError:
-            uitleg = ""
-        raise SystemExit(f"Paneel: {uitleg or fout}")
-    except urllib.error.URLError:
-        raise SystemExit(f"Het bedieningspaneel antwoordt niet op {PANEEL}. Start het met 'Start control panel.cmd'.")
+            verbinding.request("GET" if inhoud is None else "POST", _BASIS + pad, body=inhoud, headers={"Content-Type": type})
+            antwoord = verbinding.getresponse()
+            body = antwoord.read()
+        except (http.client.HTTPException, ConnectionError):
+            verbinding.close()
+            if hergebruikt and poging == 1:
+                continue   # het paneel had de oude verbinding net gesloten: 1 keer opnieuw met een verse
+            raise SystemExit(_NIET_BEREIKT)
+        except OSError:
+            verbinding.close()
+            raise SystemExit(_NIET_BEREIKT)
+        _DRAAD.gebruikt = time.monotonic()
+        if antwoord.will_close:
+            verbinding.close()
+        if antwoord.status >= 400:
+            try:
+                uitleg = json.loads(body).get("detail", "")
+            except (ValueError, AttributeError):
+                uitleg = ""
+            raise SystemExit(f"Paneel: {uitleg or f'HTTP Error {antwoord.status}: {antwoord.reason}'}")
+        if kop is not None:
+            kop.update(antwoord.getheaders())
+        return body
+
+
+# Schuifwaarden die een lus bij elk beeld vraagt: P.INSTELLINGEN_VERS s onthouden. Een POST naar zo'n adres (bv. zoek_instellen) wist ze.
+_VERS_PADEN = ("/api/zoek", "/api/kleur/grenzen", "/api/nader", "/api/draai", "/api/grijp", "/api/legen", "/api/gyro")
+_VERS = {}   # pad -> (time.monotonic(), bytes van het antwoord)
 
 
 def _vraag(pad, data=None):
-    return json.loads(_verzoek(pad, data))
+    if data is not None:
+        if pad.startswith(_VERS_PADEN):
+            _VERS.clear()
+        return json.loads(_verzoek(pad, data))
+    if pad in _VERS_PADEN and P.INSTELLINGEN_VERS > 0:
+        bewaard = _VERS.get(pad)
+        if bewaard is None or time.monotonic() - bewaard[0] >= P.INSTELLINGEN_VERS:
+            bewaard = _VERS[pad] = (time.monotonic(), _verzoek(pad))
+        return json.loads(bewaard[1])   # telkens een nieuwe dict: wie hem aanpast, verandert de bewaarde niet
+    return json.loads(_verzoek(pad))
 
 
 def controleer(robot=True, camera=False):
@@ -891,23 +939,118 @@ def beeld_info():
     return dict(LAATSTE_BEELD)
 
 
+_SOI, _EOI = b"\xff\xd8", b"\xff\xd9"   # begin en einde van een JPEG: de MJPEG-stream is JPEG's na elkaar
+
+
+class _Beeldstroom:
+    """Leest in een achtergrondthread de stream /api/camera/stream van het paneel (dezelfde die het tabblad Camera toont) en houdt het
+    nieuwste beeld bij met het moment waarop het binnenkwam. Zo kost een foto() geen verzoek meer: het beeld ligt al klaar.
+    Geen eigen verbinding met de camera: het paneel leest de XIAO en geeft de beelden door."""
+
+    def __init__(self):
+        self.voorwaarde = threading.Condition()
+        self.jpeg, self.tijd, self.fps = None, None, 0.0
+        self.fout = False   # True: de stream werkt nu niet (niet verbonden of weggevallen); foto() vraagt dan een losse foto
+        self.draad = None
+
+    def _start(self):
+        if self.draad is None:
+            self.draad = threading.Thread(target=self._lees, name="beeldstroom", daemon=True)
+            self.draad.start()
+
+    def _lees(self):
+        while True:
+            verbinding = http.client.HTTPConnection(_HOST, _POORT, timeout=P.BEELD_STREAM_TIMEOUT)
+            try:
+                verbinding.request("GET", _BASIS + "/api/camera/stream")
+                antwoord = verbinding.getresponse()
+                if antwoord.status != 200:
+                    raise OSError(f"stream: {antwoord.status}")
+                buffer = bytearray()
+                while True:
+                    stuk = antwoord.read1(65536)
+                    if not stuk:
+                        break   # het paneel sloot de stream (camera los of andere camera)
+                    buffer += stuk
+                    while True:
+                        begin = buffer.find(_SOI)
+                        einde = buffer.find(_EOI, begin + 2) if begin >= 0 else -1
+                        if begin < 0 or einde < 0:
+                            del buffer[:begin if begin >= 0 else max(0, len(buffer) - 1)]   # een half beeld (of een losse 0xff) houden
+                            break
+                        self._bewaar(bytes(buffer[begin:einde + 2]))
+                        del buffer[:einde + 2]
+            except (OSError, http.client.HTTPException):
+                pass
+            finally:
+                verbinding.close()
+            with self.voorwaarde:
+                self.fout = True
+                self.voorwaarde.notify_all()
+            time.sleep(P.BEELD_STREAM_OPNIEUW)
+
+    def _bewaar(self, jpeg):
+        nu = time.time()
+        with self.voorwaarde:
+            if self.tijd is not None and nu > self.tijd and not self.fout:
+                tempo = 1.0 / (nu - self.tijd)
+                self.fps = tempo if self.fps == 0 else self.fps + 0.2 * (tempo - self.fps)
+            self.jpeg, self.tijd, self.fout = jpeg, nu, False
+            self.voorwaarde.notify_all()
+
+    def neem(self, nieuwer_dan=None, wacht=0.0):
+        """(jpeg, tijd, fps) van het nieuwste beeld dat NA 'nieuwer_dan' binnenkwam (None = het nieuwste), en wacht daar hoogstens 'wacht' s
+        op (bij het allereerste beeld minstens P.BEELD_STREAM_START s). None als de stream niet werkt of er niets kwam."""
+        with self.voorwaarde:
+            self._start()
+            einde = time.monotonic() + (max(wacht, P.BEELD_STREAM_START) if self.tijd is None else wacht)
+            while True:
+                if self.fout:
+                    return None
+                if self.tijd is not None and (nieuwer_dan is None or self.tijd > nieuwer_dan):
+                    return self.jpeg, self.tijd, self.fps
+                over = einde - time.monotonic()
+                if over <= 0:
+                    return None
+                self.voorwaarde.wait(over)
+
+
+_STROOM = _Beeldstroom()
+
+
+def _uit_stroom(na):
+    """Een beeld uit de stream voor foto(): met na het eerste beeld daarna; zonder na een beeld dat nieuwer is dan wat foto() het
+    vorige keer gaf (een lus krijgt zo nooit 2 keer hetzelfde beeld), en komt dat niet binnen P.BEELD_NIEUW_WACHT s, het nieuwste."""
+    if na is not None:
+        return _STROOM.neem(na, P.BEELD_NA_WACHT)
+    vorige = LAATSTE_BEELD["tijd"] if LAATSTE_BEELD["bron"] == "stream" else None
+    return _STROOM.neem(vorige, P.BEELD_NIEUW_WACHT) or _STROOM.neem()
+
+
 def foto(bewaar=None, na=None, meld=None):
     """Neem een foto met de camera uit het tabblad Camera. Geeft een OpenCV-beeld (BGR).
-    Het paneel leest de stream van de camera zelf en houdt altijd het nieuwste beeld bij: foto() geeft dat meteen.
+    robot.py leest de stream van het paneel zelf in de achtergrond (P.BEELD_STREAM), net als het tabblad Camera: foto() geeft meteen een
+    beeld dat nieuwer is dan het vorige (een lus wacht dus nooit langer dan 1 beeld en krijgt nooit 2 keer hetzelfde).
     na = een tijdstip (time.time()): wacht op het eerste beeld dat NA dat moment binnenkwam (bv. na het stoppen), zonder vaste wachttijd.
-    Staat de stream niet aan of valt hij weg, dan neemt het paneel een losse foto via /capture (beeld_info()["bron"] = "capture").
+    Werkt de stream niet, dan vraagt foto() het beeld aan het paneel, en dat neemt als het moet een losse foto via /capture
+    (beeld_info()["bron"] = "capture").
     meld=True print in OUTPUT hoe oud het beeld is en hoeveel beelden per seconde de stream haalt (standaard alleen als na is gegeven).
     Bewaard in fotos/ als P.FOTO_BEWAREN, tenzij bewaar=False (voor scripts die veel foto's na elkaar nemen)."""
     import cv2
     import numpy
-    kop = {}
-    jpeg = _verzoek("/api/camera/photo" + ("" if na is None else f"?na={na:.6f}"), kop=kop)
-    kop = {naam.lower(): waarde for naam, waarde in kop.items()}
-    try:
-        LAATSTE_BEELD.update(tijd=float(kop["x-beeld-tijd"]), leeftijd_ms=float(kop["x-beeld-leeftijd-ms"]),
-                             fps=float(kop["x-beeld-fps"]), bron=kop.get("x-beeld-bron"))
-    except (KeyError, ValueError):
-        LAATSTE_BEELD.update(tijd=time.time(), leeftijd_ms=None, fps=None, bron=None)
+    uit_stroom = _uit_stroom(na) if P.BEELD_STREAM else None
+    if uit_stroom is not None:
+        jpeg, tijd, fps = uit_stroom
+        LAATSTE_BEELD.update(tijd=tijd, leeftijd_ms=(time.time() - tijd) * 1000.0, fps=fps, bron="stream")
+    else:
+        kop = {}
+        jpeg = _verzoek("/api/camera/photo" + ("" if na is None else f"?na={na:.6f}"), kop=kop)
+        kop = {naam.lower(): waarde for naam, waarde in kop.items()}
+        try:
+            LAATSTE_BEELD.update(tijd=float(kop["x-beeld-tijd"]), leeftijd_ms=float(kop["x-beeld-leeftijd-ms"]),
+                                 fps=float(kop["x-beeld-fps"]), bron=kop.get("x-beeld-bron"))
+        except (KeyError, ValueError):
+            LAATSTE_BEELD.update(tijd=time.time(), leeftijd_ms=None, fps=None, bron=None)
     if (na is not None) if meld is None else meld:
         info = LAATSTE_BEELD
         if info["bron"] == "stream":
@@ -951,13 +1094,66 @@ def toon(beeld):
     _verzoek("/api/main/image", ruw=data, type="application/octet-stream")
 
 
-def toon_live(beeld):
-    """Vervang het live beeld boven OUTPUT (voor een lus: elke aanroep vervangt de vorige, er komt geen regel bij)."""
+def _toon_live_nu(beeld):
     import cv2
     gelukt, gecodeerd = cv2.imencode(".jpg", beeld)
     if not gelukt:
         raise SystemExit("toon_live(): dit beeld kan niet getoond worden.")
     _verzoek("/api/main/live", ruw=gecodeerd.tobytes(), type="application/octet-stream")
+
+
+class _LiveBeeld:
+    """Stuurt het live beeld in een achtergrondthread naar het paneel, zodat de lus van het script er niet op wacht. Komt er een nieuw beeld
+    voor het vorige weg is, dan wint het nieuwe (het oude zou toch meteen vervangen worden)."""
+
+    def __init__(self):
+        self.voorwaarde = threading.Condition()
+        self.beeld, self.bezig, self.draad, self.gemeld = None, False, None, False
+
+    def zet(self, beeld):
+        with self.voorwaarde:
+            self.beeld = beeld.copy()   # het script mag zijn beeld daarna gewoon verder aanpassen
+            if self.draad is None:
+                self.draad = threading.Thread(target=self._werk, name="live_beeld", daemon=True)
+                self.draad.start()
+            self.voorwaarde.notify_all()
+
+    def _werk(self):
+        while True:
+            with self.voorwaarde:
+                while self.beeld is None:
+                    self.voorwaarde.wait()
+                beeld, self.beeld, self.bezig = self.beeld, None, True
+            try:
+                _toon_live_nu(beeld)
+            except SystemExit as fout:
+                if not self.gemeld:   # 1 keer melden, niet bij elk beeld
+                    print(f"  Waarschuwing: live beeld niet getoond ({fout}).", flush=True)
+                    self.gemeld = True
+            finally:
+                with self.voorwaarde:
+                    self.bezig = False
+                    self.voorwaarde.notify_all()
+
+    def leeg(self, wacht=2.0):
+        """Wacht (hoogstens 'wacht' s) tot het laatste beeld bij het paneel is: aan het einde van het script."""
+        einde = time.monotonic() + wacht
+        with self.voorwaarde:
+            while (self.beeld is not None or self.bezig) and time.monotonic() < einde:
+                self.voorwaarde.wait(max(0.0, einde - time.monotonic()))
+
+
+_LIVE = _LiveBeeld()
+atexit.register(_LIVE.leeg)
+
+
+def toon_live(beeld):
+    """Vervang het live beeld boven OUTPUT (voor een lus: elke aanroep vervangt de vorige, er komt geen regel bij).
+    Met P.LIVE_ACHTERGROND gaat het in de achtergrond: de lus gaat meteen verder met het volgende beeld."""
+    if P.LIVE_ACHTERGROND:
+        _LIVE.zet(beeld)
+    else:
+        _toon_live_nu(beeld)
 
 
 def kleurgrenzen():

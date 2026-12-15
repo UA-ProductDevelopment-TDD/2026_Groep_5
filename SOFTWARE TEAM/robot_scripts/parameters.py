@@ -67,6 +67,16 @@ FOTO_BEWAREN = True         # (V) elke foto() ook bewaren in FOTO_MAP
 BEELD_MAX_BYTES = 5_000_000 # (V) grootste afbeelding die toon() naar het paneel stuurt
 TEST_BEWEEG_TIJD = 1.0      # (V) s dat test_basis.py vooruit wandelt en draait
 TEST_SKILL = "balance"      # (V) skill die test_basis.py via skill() speelt
+# Vlot camerabeeld in scripts (robot.py). Zet BEELD_STREAM en LIVE_ACHTERGROND op False om terug te gaan naar de oude, tragere manier.
+BEELD_STREAM = True         # (V) robot.py leest zelf de stream van het paneel (zoals tabblad Camera): foto() geeft meteen het nieuwste beeld
+BEELD_STREAM_START = 3.0    # (V) s wachten op het eerste beeld van de stream, daarna een losse foto van het paneel
+BEELD_NIEUW_WACHT = 0.5     # (V) s: foto() zonder na wacht hoogstens zo lang op een beeld dat nieuwer is dan het vorige, anders het nieuwste
+BEELD_NA_WACHT = 2.0        # (V) s: foto(na=...) wacht zo lang op een beeld van na dat moment, dan een losse foto van het paneel
+BEELD_STREAM_TIMEOUT = 5.0  # (V) s zonder bytes van de stream: opnieuw verbinden
+BEELD_STREAM_OPNIEUW = 1.0  # (V) s wachten voor robot.py opnieuw met de stream verbindt
+LIVE_ACHTERGROND = True     # (V) toon_live() stuurt het beeld in de achtergrond (de lus wacht er niet op); alleen het nieuwste beeld telt
+INSTELLINGEN_VERS = 0.3     # (V) s dat robot.py de schuifwaarden onthoudt (minder verzoeken per beeld); 0 = elke keer opnieuw vragen
+PANEEL_HOUD_OPEN = 4.0      # (V) s: een verbinding met het paneel die zo lang niet gebruikt is wordt vernieuwd (het paneel sluit ze na 5 s)
 
 # ============================================================ MAT (zie "De mat" in het overzicht)
 # Oorsprong (0,0) = binnenkant van de linker onderhoek van de tape. x naar rechts, y naar boven.
