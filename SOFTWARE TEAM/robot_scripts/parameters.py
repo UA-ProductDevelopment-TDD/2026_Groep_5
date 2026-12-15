@@ -198,7 +198,7 @@ NADEREN_ZOEKDRAAIEN = 3   # (V) zo vaak bijdraaien naar de laatste kant als hij 
 # Arm draaien (naderen.py, modi "arm draaien"): in de dichte zone draait joint 0 (de nek) de arm met camera en klauw links/rechts in plaats van het lichaam.
 ARM_GRADEN_PER_PIXEL = 0.4   # tabblad Python scripts > Naderen > Opslaan
 ARM_DRAAI_MAX = 20   # tabblad Python scripts > Naderen > Opslaan
-ARM_DRAAI_RICHTING = 1   # tabblad Python scripts > Naderen > Opslaan
+ARM_DRAAI_RICHTING = -1   # tabblad Python scripts > Naderen > Opslaan
 ARM_DRAAI_RICHTING_MARGE = 0.02   # (V) fractie van de beeldbreedte: wordt het blokje na een armstap zoveel VERDER van het doelvak, dan draait de richting om
 ARM_SCAN_HOEK = 15   # (V) graden: ziet hij het blokje dichtbij niet, dan kijkt hij met de arm op -HOEK, +HOEK en 0 voor het lichaam draait
 # Het laatste stuk van naderen.py (dichte zone), afwijkingen in pixels van het beeld (320 x 240):
