@@ -868,6 +868,16 @@ def robot_send(body: dict):
     return {'n': relay.send(body.get('command', ''))}
 
 
+@app.get('/api/robot/gang/{naam}')
+def robot_gang(naam: str):
+    """The frames of a gait from petoi_skills.json, for the Robot tab's '#gang' command (Python scripts: robot.gang_start).
+    {servos: [8..15], frames: [[angle per servo]]}: only the leg joints, so streaming it never touches the arm."""
+    entry = skills.table().get(naam)
+    if not entry or entry.get('type') != 'gait':
+        raise HTTPException(404, f'{naam} is geen gang in petoi_skills.json.')
+    return {'servos': entry['servos'], 'frames': entry['frames']}
+
+
 @app.get('/api/robot/outbox')
 def robot_outbox(after: int = 0):
     commands, last = relay.take(after)

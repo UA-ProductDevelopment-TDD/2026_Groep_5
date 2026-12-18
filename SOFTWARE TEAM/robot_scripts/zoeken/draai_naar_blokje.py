@@ -101,7 +101,9 @@ def draai_naar_blokje(kleur, kijk=None, bewogen=None):
         pogingen += 1
         print(f"Draai {pogingen}/{w['pogingen']}: {w['stap']:g} s naar {kant}.", flush=True)
         (robot.draai_links if kant == "links" else robot.draai_rechts)(w["stap"])
-        robot.stuur(f"i {P.ARM} {z.w['arm']}", P.NADER_WACHT)   # kbalance zet de arm op 0: terug op de zoekhoek
+        # De arm blijft staan: de firmware (skill.h) laat kbalance de arm, nek en klauw vasthouden. Geen "i"-commando meer na een draai,
+        # maar wel dezelfde rustpauze als voorheen: de camera wiebelt nog even na het stilstaan.
+        time.sleep(P.NADER_WACHT)
         if bewogen:
             bewogen()
 

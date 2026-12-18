@@ -66,6 +66,8 @@ Hoe testen: tabblad Robot > Connect Bittle en tabblad Camera > Connect, dan ▶ 
   d: "naderen (arm draaien)": zoals n, maar in de dichte zone draait de arm. Leg het blokje ook eens schuin: links/rechts naast het doelvak.
   e: "naderen en grijpen (arm draaien)": zoals d, dan meteen grijpen_naar_bakje(kleur) met de arm in die zijhoek; daarna "In het bakje? j/n".
 
+Testmodus w (arm_stil_wandelen): typ w, zet hem met vrije ruimte neer en druk Enter. Hij wandelt WANDEL_ARM_TEST_S s met de gewone kwkF, zonder dat het script\niets naar de arm stuurt: de aangepaste firmware (skill.h) houdt joints 0-2 in een gang vast. Jij antwoordt of de arm stil bleef bij het starten,\ntijdens het wandelen en bij het stoppen.
+
 Testmodus a (arm_draaien): typ a, kies een kleur, druk Enter. Joint 0 (de nek) gaat rustig naar -20, 0, +20 en 0 (ARM_DRAAI_TEST_*
 in parameters.py), met het live beeld erbij. Kijk of arm en camera links/rechts draaien en welke kant + is; je beantwoordt dat in OUTPUT.
 
@@ -591,8 +593,7 @@ def naderen(kleur, arm=False):
             gekomen = _doorlopen(kleur, einde)
             if gekomen is False:
                 break
-            _zoek_arm()   # stilstaan zette de arm op 0
-            _bewogen()
+            _bewogen()   # de arm blijft op de zoekhoek: de firmware laat kbalance hem vasthouden
             if gekomen == "dichtbij":
                 kleine_stapjes = True
                 opnieuw_zoeken = not _achteruit_tot_zichtbaar(kleur)
@@ -740,24 +741,52 @@ def arm_draaien(kleur=None):
     print(f"Resultaat: joint {P.NEK} draait de arm {'wel' if draaide else 'niet'} links/rechts; + = {kant}.", flush=True)
 
 
+def arm_stil_wandelen():
+    """Testmodus w: blijft de arm (joint 1) stil tijdens de gewone kwkF, nu de firmware de arm in een gang vasthoudt (skill.h)? Zoekhouding,
+    kwkF WANDEL_ARM_TEST_S s lang (gyro volgens "wandelen"), dan kbalance. Er worden GEEN losse "i 1"-commando's gestuurd: de firmware moet de
+    arm zelf vasthouden. OUTPUT zegt wat hij deed; jij zegt of de arm stil bleef tijdens het wandelen en hoe het stoppen ging."""
+    hoek = robot.zoekinstellingen()["arm"]
+    _zoekhouding()
+    robot.vraag(f"Zet hem met ruim {P.WANDEL_ARM_TEST_S:g} s vrije ruimte voor zich en druk Enter. Hij wandelt met {P.CMD_VOORUIT}; de arm (joint {P.ARM}) "
+                f"moet op {hoek} blijven, zonder dat het script iets naar de arm stuurt (dat doet de nieuwe firmware)")
+    robot.gyro_voor("wandelen")
+    begin = time.time()
+    robot.start_lopen(P.CMD_VOORUIT)
+    try:
+        time.sleep(P.WANDEL_ARM_TEST_S)
+    finally:
+        robot.stop_lopen()
+    print(f"Gedaan: {P.CMD_VOORUIT} {time.time() - begin:.1f} s, zonder één commando naar de arm, daarna {P.CMD_STIL}.", flush=True)
+    start = grijpen.vraag_ja_nee("Bleef de arm stil bij het STARTEN van het wandelen (geen op en neer)? j/n")
+    tijdens = grijpen.vraag_ja_nee("Bleef de arm stil TIJDENS het wandelen? j/n")
+    stop = grijpen.vraag_ja_nee("Bleef de arm rustig bij het STOPPEN (geen rare beweging)? j/n")
+    print(f"Resultaat: start {'goed' if start else 'NIET goed'}, tijdens {'goed' if tijdens else 'NIET goed'}, stoppen {'goed' if stop else 'NIET goed'}. "
+          + ("De firmware houdt de arm vast: modus e kan zo wandelen." if start and tijdens else
+             "Is de nieuwe firmware wel geüpload (skill.h)? Zo ja: stuur de OUTPUT en wat je zag."), flush=True)
+
 def main():
     robot.controleer(robot=True, camera=True)
+    keuze = ""
     try:
         while True:
             keuze = robot.vraag("n = naderen, g = naderen en grijpen, d = naderen (arm draaien), "
-                                "e = naderen en grijpen (arm draaien), a = arm_draaien (test): n/g/d/e/a").strip().lower()
-            if keuze in ("n", "g", "d", "e", "a"):
+                                "e = naderen en grijpen (arm draaien), a = arm_draaien (test), "
+                                "w = arm stil tijdens wandelen (test): n/g/d/e/a/w").strip().lower()
+            if keuze in ("n", "g", "d", "e", "a", "w"):
                 break
-            print("  Typ n, g, d, e of a.")
-        if keuze == "a":
+            print("  Typ n, g, d, e, a of w.")
+        if keuze == "w":
+            arm_stil_wandelen()
+        elif keuze == "a":
             arm_draaien(grijpen.vraag_kleur())
         elif keuze in ("d", "e"):
             (testen if keuze == "d" else testen_grijpen)(grijpen.vraag_kleur(), arm=True)
         else:
             {"n": testen, "g": testen_grijpen}[keuze](grijpen.vraag_kleur())
     finally:
-        robot.stuur(f"i {P.NEK} 0")
-        robot.rechtstaan()
+        if keuze != "w":   # na testmodus w blijft alles zoals het stond: kup zou de arm verplaatsen en de test verstoren
+            robot.stuur(f"i {P.NEK} 0")
+            robot.rechtstaan()
 
 
 if __name__ == "__main__":

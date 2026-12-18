@@ -24,6 +24,7 @@ import legenzone
 import draaizone
 import naderzone
 import main_script
+import skills
 
 PANEL = engine.ROOT / 'web' / 'panel'
 FIRMWARE = engine.PROJECT.parent / 'camera_firmware'
@@ -544,14 +545,15 @@ class DraaiTest(unittest.TestCase):
         self.assertTrue(result)
         self.assertEqual(self.turns(sent), [self.robot.P.CMD_LINKS])
 
-    def test_turns_towards_the_brick_and_puts_the_arm_back(self):
+    def test_turns_towards_the_brick_and_leaves_the_arm_alone(self):
         P = self.robot.P
         result, sent = self.run_draai(0.9, 0.2, 0.6)
         self.assertTrue(result)
         self.assertEqual(self.turns(sent), [P.CMD_RECHTS, P.CMD_LINKS])
+        # kbalance houdt de arm vast (firmware): na een draai gaat er geen "i"-commando naar de arm.
         for i, command in enumerate(sent):
-            if command == P.CMD_STIL:
-                self.assertEqual(sent[i + 1], f'i {P.ARM} 7')
+            if command == P.CMD_STIL and i + 1 < len(sent):
+                self.assertFalse(sent[i + 1].startswith(f'i {P.ARM} '))
 
     def test_lost_a_few_pictures_in_a_row(self):
         result, sent = self.run_draai(*[None] * self.robot.P.DRAAI_KWIJT_BEELDEN)
@@ -2246,6 +2248,72 @@ class LichaamTest(unittest.TestCase):
         with mock.patch.object(self.robot, 'gyro_voor', lambda actie: None), mock.patch.object(self.robot.P, 'WACHT_NA_KUP', 0):
             self.robot.rechtstaan()
         self.assertEqual(self.robot.LICHAAM_SCHUIF, 0)
+
+
+class GangTest(unittest.TestCase):
+    """The own gait: only the legs, never the arm, and no kwkF / kbalance."""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(naderzone.PARAMETERS.parent))
+        try:
+            import robot
+            cls.robot = robot
+        finally:
+            del sys.path[0]
+
+    def setUp(self):
+        self.sent = []
+        for naam, nieuw in (('stuur', lambda cmd, wacht=0.0: self.sent.append(cmd)), ('lichaam_schuiven', lambda g, wacht=0.0: self.sent.append(f'schuif {g}'))):
+            patch = mock.patch.object(self.robot, naam, nieuw)
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.object(self.robot.P, 'PAUZE_NA_STOP', 0)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_it_starts_with_the_legs_in_the_first_frame_and_then_the_gait(self):
+        with mock.patch.object(self.robot.P, 'GANG_START_WACHT', 0):
+            self.assertEqual(self.robot.gang_start(), 'wkF')
+        eerste = skills.table()['wkF']['frames'][0]
+        self.assertEqual(self.sent[0], '#pose ' + ' '.join(f'{j} {a}' for j, a in zip(range(8, 16), eerste)))
+        self.assertEqual(self.sent[1], f'#gang wkF {self.robot.P.GANG_HZ:g} {self.robot.P.GANG_FRAMES_PER_TIK}')
+        self.assertEqual(len(self.sent), 2)
+
+    def test_nothing_touches_the_arm_or_uses_the_firmware_gait(self):
+        with mock.patch.object(self.robot.P, 'GANG_START_WACHT', 0):
+            self.robot.gang_start()
+        self.robot.gang_stop()
+        for cmd in self.sent:
+            self.assertFalse(cmd.startswith(('kwkF', 'kbalance', 'kup', 'i ')), cmd)
+            if cmd.startswith('#pose'):
+                joints = [int(x) for x in cmd.split()[1::2]]
+                self.assertEqual(joints, list(range(8, 16)))                          # legs only: not joints 0, 1 or 2
+
+    def test_stopping_puts_the_legs_back_on_the_stand_with_the_shift(self):
+        self.robot.gang_stop()
+        self.assertEqual(self.sent, ['#gang stop', f'schuif {self.robot.LICHAAM_SCHUIF}'])
+
+    def test_an_unknown_gait_stops_with_a_clear_message(self):
+        with self.assertRaises(SystemExit):
+            self.robot.gang_start('sit')
+
+    def test_the_panel_serves_the_gait_frames_for_the_gang_command(self):
+        with TestClient(server.app) as client:
+            antwoord = client.get('/api/robot/gang/wkF').json()
+            self.assertEqual(antwoord['servos'], list(range(8, 16)))
+            self.assertEqual(len(antwoord['frames']), 111)
+            self.assertTrue(all(len(f) == 8 for f in antwoord['frames']))
+            self.assertEqual(client.get('/api/robot/gang/sit').status_code, 404)     # not a gait
+            self.assertEqual(client.get('/api/robot/gang/bestaatniet').status_code, 404)
+
+    def test_the_robot_tab_knows_the_gang_command(self):
+        app_js = (Path(__file__).resolve().parents[1] / 'web' / 'bittle-link' / 'app.js').read_text(encoding='utf-8')
+        link_js = (Path(__file__).resolve().parents[1] / 'web' / 'bittle-link' / 'link.js').read_text(encoding='utf-8')
+        self.assertIn("'#gang stop'", app_js)
+        self.assertIn("startsWith('#gang ')", app_js)
+        self.assertIn('gangStart, gangStop', link_js)
+        self.assertIn('servos.flatMap', link_js)                                      # only the gait's own servos go out
 
 
 class FotoTest(unittest.TestCase):

@@ -406,6 +406,9 @@ public:
           duty = headOverlay.angles[jointIndex];
         } else if ((abs(period) > 1 && jointIndex < firstMotionJoint)  // gait and non-walking joints
                    || (abs(period) == 1 && jointIndex < 4 && manualHeadQ)  // posture and head group and manually controlled head
+#ifdef ROBOT_ARM
+                   || (abs(period) == 1 && jointIndex < 4 && strcmp(skillName, "balance") == 0)  // kbalance: pan, arm and pincer stay where they were
+#endif
         ) {
           if (!manualHeadQ && jointIndex < 4) {
 #ifndef ROBOT_ARM
@@ -415,6 +418,8 @@ public:
 #else
             if (jointIndex == 1 && strstr(skillName, "bk") != NULL)
               duty = 50;
+            else if (abs(period) > 1 || strcmp(skillName, "balance") == 0)  // gait (kwkF, kwkL, ...) or kbalance: hold the arm, pincer and pan where they were
+              duty = targetHead[jointIndex];  // (loadBySkillName stores the current angles in targetHead; an 'i' command updates them)
             else
               duty = 0;
 #endif

@@ -560,6 +560,28 @@ def start_lopen(cmd):
     stuur(cmd)
 
 
+def gang_start(skill=None):
+    """Eigen wandelgang: de poten (joints 8-15) in het eerste frame van de gang P.GANG_SKILL (wkF), en dan stuurt het paneel de frames van die gang
+    als pakketten ALLEEN naar de poten (P.GANG_HZ pakketten per s, P.GANG_FRAMES_PER_TIK frames verder per pakket), tot gang_stop(). De arm
+    en de klauw worden niet aangeraakt en de firmware speelt geen gang van zichzelf (dus geen overgang die de arm laat bewegen).
+    Zet zelf de gyro (gyro_voor("wandelen")). Geeft de naam van de gebruikte gang terug."""
+    naam = skill or P.GANG_SKILL
+    lijst = _skills()
+    if naam not in lijst or lijst[naam].get("type") != "gait":
+        raise SystemExit(f"{naam!r} is geen gang in petoi_skills.json.")
+    eerste = dict(zip(lijst[naam]["servos"], lijst[naam]["frames"][0]))
+    stuur("#pose " + " ".join(f"{j} {int(eerste[j])}" for j in sorted(eerste)), P.GANG_START_WACHT)
+    stuur(f"#gang {naam} {P.GANG_HZ:g} {int(P.GANG_FRAMES_PER_TIK)}")
+    return naam
+
+
+def gang_stop():
+    """Stop de eigen gang en zet de poten terug op de gewone stand (P.GRIJP_STAND plus de lichaamsverschuiving), ZONDER kbalance: zo blijft de arm staan."""
+    stuur("#gang stop")
+    time.sleep(P.PAUZE_NA_STOP)
+    lichaam_schuiven(LICHAAM_SCHUIF)
+
+
 def stop_lopen():
     """Stop het doorlopend wandelen: EERST kbalance (zonder op de gyro te wachten), dan de gyro zoals bij "stilstaan"."""
     stuur(P.CMD_STIL)

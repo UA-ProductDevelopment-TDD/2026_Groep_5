@@ -94,6 +94,9 @@ if (window.parent !== window && window.parent.location.pathname === '/panel') {
           // "#pose 8 54 9 54 ..." (servo angle pairs): all those servos in ONE binary pose packet, so they move together.
           // Several "i" commands one after the other move the legs one group after the other.
           if (link.connected && command.startsWith('#pose ')) await link.sendPose(command.slice(6).trim().split(/\s+/).map(Number), 'Python script').catch(error => toast(error.message, true));
+          // "#gang wkF 25 4" starts a gait streamed from this page, legs only (the arm is never touched); "#gang stop" ends it. It returns at once.
+          else if (link.connected && command === '#gang stop') link.gangStop();
+          else if (link.connected && command.startsWith('#gang ')) { const [, name, hz, step] = command.split(/\s+/); await link.gangStart(name, hz, step).catch(error => toast(error.message, true)); }
           // A plain "i" joint command goes straight to the robot: press() also stops the running motion and redraws the state, which makes a swing hakkelig.
           // A task-queue command (q...): long, so link.sendQueue writes it as several BLE packets and one newline.
           else if (link.connected && command.startsWith('q')) await Promise.resolve().then(() => link.sendQueue(command, 'Python script')).catch(error => toast(error.message, true));

@@ -153,6 +153,33 @@ export function createLink() {
     return frames;
   }
   function cancelStream() { streamId++; }
+  // A gait from a Python script ("#gang wkF 25 4"): ONLY the leg joints (8-15) of the gait's frames, as binary I packets, `hz` packets a second,
+  // `step` frames further each packet, looping until gangStop() (or another stream). Nothing is sent to joints 0-2, so the arm never moves,
+  // and the firmware plays no gait of its own (no start/stop transition that moves the arm). Late packets are skipped, never queued.
+  async function gangStart(name, hz, step, origin = 'Python script') {
+    guard();
+    const response = await fetch(`/api/robot/gang/${encodeURIComponent(name)}`);
+    if (!response.ok) throw new Error(`Gang ${name} not found (${response.status}).`);
+    const {servos, frames} = await response.json();
+    hz = Math.max(1, Math.min(50, Number(hz) || 25)); step = Math.max(1, Math.round(Number(step) || 1));
+    const id = ++streamId, token = epoch, interval = 1000 / hz, live = () => id === streamId && token === epoch && connected;
+    log('INFO', `gang ${name}: ${frames.length} frames, ${hz} packets/s, ${step} frames per packet`);
+    (async () => {
+      const start = performance.now();
+      let next = 0, sent = 0, skipped = 0;
+      while (live()) {
+        await sleep(Math.max(0, start + next * interval - performance.now()));
+        if (!live()) break;
+        const now = Math.max(next, Math.floor((performance.now() - start) / interval));
+        skipped += now - next;
+        const frame = frames[(now * step) % frames.length];
+        await sendPose(servos.flatMap((servo, i) => [servo, frame[i]]), origin); sent++;
+        next = now + 1;
+      }
+      note(`gang ${name}: ${sent} packets sent, ${skipped} skipped to stay on time`);
+    })().catch(error => log('ERROR', error.message));
+  }
+  function gangStop() { streamId++; }
   function streamSkill(entry, name, origin) {
     const frames = skillFrames(entry.skill), hz = Math.max(1, Math.min(50, Number(entry.hz) || 20));
     const id = ++streamId, token = epoch, interval = 1000 / hz, live = () => id === streamId && token === epoch && connected;
@@ -281,7 +308,7 @@ export function createLink() {
   }
 
   Object.assign(events, {
-    status, connect, disconnect, cleanup, sendCommand, sendQueue, sendPose, uploadSkill, sendSkill, runSkill,
+    status, connect, disconnect, cleanup, sendCommand, sendQueue, sendPose, gangStart, gangStop, uploadSkill, sendSkill, runSkill,
     press, stop, setDeveloperMode, runSequence,
     markBusy(value, text) { busy = !!value; setState(text); },
     cancelStream,

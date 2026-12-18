@@ -147,7 +147,7 @@ ZICHT_VER = (0.35, 0.60)    # (M) blokje op y 0.35 ligt 60 cm voor hem
 CAMERA_BEELDHOEK = 60       # (M) graden van links naar rechts in beeld
 # Vaste zoekhouding (robot.zoekhouding()): rechtstaan, arm op ZOEK_ARMHOEK, camera kijkt schuin naar de mat vóór hem.
 # Afstellen: tabblad Camera > Zoekhouding (schuifjes) > Opslaan.
-ZOEK_ARMHOEK = 3   # tabblad Camera > Zoekhouding en zones > Opslaan
+ZOEK_ARMHOEK = 17   # tabblad Camera > Zoekhouding en zones > Opslaan
 # Naderhouding (robot.naderhouding()): rechtstaan, arm lager dan ZOEK_ARMHOEK: de camera kijkt schuin naar beneden en een blokje vlak voor de klauw is nog in beeld.
 NADER_ARMHOEK = -21   # tabblad Camera > Zoekhouding en zones > Opslaan
 KIJKZONE = 1.0   # tabblad Camera > Zoekhouding en zones > Opslaan
@@ -233,6 +233,15 @@ ARM_DRAAI_TEST_HOEK = 20    # (V) graden: arm_draaien stuurt joint 0 naar -HOEK,
 ARM_DRAAI_TEST_STAP = 2     # (V) graden per tik
 ARM_DRAAI_TEST_TIK = 0.05   # (V) s tussen twee tikken
 ARM_DRAAI_TEST_PAUZE = 1.5  # (V) s stilstaan op elke eindhoek, om te kijken
+# Eigen wandelgang (robot.gang_start): de pootframes van een Petoi-gang uit petoi_skills.json, vanuit het paneel naar ALLEEN de poten (joints 8-15)
+# gestuurd. De arm wordt niet aangeraakt en de firmware speelt geen eigen gang (geen start/stop-overgang die de arm laat bewegen).
+GANG_SKILL = "wkF"          # (A) de gang waarvan de frames gebruikt worden (kwkF = wkF)
+GANG_HZ = 25                # (V) pakketten per seconde naar de poten (de Bluetooth-verbinding haalt zo'n 25 tot 50)
+GANG_FRAMES_PER_TIK = 4     # (V) hoeveel frames van de gang elk pakket verder gaat: wkF heeft 111 frames, 25 x 4 = 100 frames/s = 1,1 s per cyclus
+                            #     Lager = langzamer, hoger = sneller. Afstellen op de snelheid van kwkF (16,8 cm/s, zie KALIBRATIE hieronder)
+# Testmodus w van naderen.py: de eigen gang lopen en kijken of de arm echt stil blijft.
+WANDEL_ARM_TEST_S = 5       # (V) s wandelen tijdens de test
+GANG_START_WACHT = 0.6      # (V) s wachten nadat de poten in het eerste frame van de gang staan, voor hij gaat lopen
 KLAUW_OPEN = 40   # tabblad Camera > Grijpbeweging > Opslaan
 KLAUW_DICHT = 0   # tabblad Camera > Grijpbeweging > Opslaan
 ARM_OMLAAG = -40            # (M) joint 1: grijpen
