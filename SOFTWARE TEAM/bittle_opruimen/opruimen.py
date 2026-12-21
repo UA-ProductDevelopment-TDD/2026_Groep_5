@@ -5,8 +5,10 @@ Na het commando "opruimen" (= dit script starten):
   voor elke kleur in de vaste volgorde (blauw, rood, groen, geel):
     1. zoekbanen aflopen en rondkijken, alleen naar die kleur
     2. blokje gezien -> naderen en grijpen (naderen_grijpen.py)
-    3. bakje vol (BAKJE_MAX) -> naar de stapelplek van die kleur en legen, daarna verder zoeken
-    4. een hele ronde niets meer van die kleur -> rest legen, volgende kleur
+    3. bakje vol (BAKJE_MAX) -> naar de dropzone van die kleur (een hoek van de mat, DROPZONES in
+       parameters.py), legen, weg van de zone wandelen, daarna verder zoeken
+    4. een hele ronde niets meer van die kleur -> rest legen in de dropzone, volgende kleur
+  Blokjes in een dropzone raapt hij nooit opnieuw op.
   Klaar als alle kleuren gedaan zijn (of na OPRUIM_MAX_TIJD als veiligheid).
 Alles wat hij doet komt ook in logboek.txt.
 
@@ -38,6 +40,14 @@ class Logboek:
         self.f.flush()
 
 
+def breng_naar_zone(nav, b, arm, wereld, kleur, log):
+    """Naar de dropzone van deze kleur, het bakje legen en weer weg van de zone wandelen."""
+    nav.naar_dropzone(kleur)
+    legen(b, arm, wereld)
+    nav.weg_van_dropzone()
+    log(f"  bakje geleegd in de dropzone van {kleur}")
+
+
 def opruimen():
     log = Logboek()
     b, cam, arm, nav, wereld = maak_alles(blokjes=SIM_BLOKJES_PER_KLEUR)
@@ -48,8 +58,10 @@ def opruimen():
         time.sleep(0 if b.sim else 2)
         arm.rust()
         for i, kleur in enumerate(P.KLEUR_VOLGORDE):
-            plek, in_bakje = i + 1, 0
-            log(f"\n##### KLEUR {i+1}/{len(P.KLEUR_VOLGORDE)}: {kleur.upper()} -> stapelplek {plek} #####")
+            in_bakje = 0
+            zone = P.DROPZONES[kleur]
+            log(f"\n##### KLEUR {i+1}/{len(P.KLEUR_VOLGORDE)}: {kleur.upper()} -> dropzone "
+                f"{zone['zij']}{zone['rand']} #####")
             nav.zoekkleur = kleur
             mislukt = 0
             while nav.zoek_ronde():
@@ -66,15 +78,13 @@ def opruimen():
                 log(f"  {in_bakje} {kleur} in het bakje")
                 if in_bakje >= P.BAKJE_MAX:
                     log("  bakje vol -> tussendoor legen")
-                    nav.naar_stapelplek(plek)
-                    legen(b, arm, wereld)
+                    breng_naar_zone(nav, b, arm, wereld, kleur, log)
                     in_bakje = 0
                 if time.time() > nav.einde:
                     break
             log(f"  geen {kleur} meer gevonden in een hele ronde")
             if in_bakje:
-                nav.naar_stapelplek(plek)
-                legen(b, arm, wereld)
+                breng_naar_zone(nav, b, arm, wereld, kleur, log)
             if time.time() > nav.einde:
                 log("Maximale tijd voorbij: ik stop.")
                 break

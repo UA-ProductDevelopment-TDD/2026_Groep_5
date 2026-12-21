@@ -7,19 +7,23 @@ Wat erin zit:
   * rand: stoppen, positie juistzetten (die rand ligt op een gekende plek), richting juistzetten met de
     hoek van de tape, en bij zoeken 120-150 graden wegdraaien
   * zoekbanen over het zoekveld + om de 40 cm 60 graden links en rechts kijken
-  * naar_stapelplek(n): linkerrand zoeken (x juist), naar de x van plek n, naar boven tot de
-    dubbele lijn (y juist), omdraaien met de rug naar de rand
+  * dropzones: 1 per kleur in de 4 hoeken (DROPZONES in parameters.py, zie DROPZONES_STRATEGIE.md).
+    Blokjes in een dropzone (of net erbuiten) raapt hij nooit opnieuw op (niet_oprapen).
+  * naar_dropzone(kleur): via de middenkolom naar de boven/onderrand (y juist), dan langs de rand
+    naar de zijrand (x juist), omdraaien met de rug naar de rand. weg_van_dropzone() na het legen.
   * vangnet: ook zonder camera komt het midden van de Bittle nooit dichter dan 8 cm bij de tape
 
 TEST (F5) - kies MODUS:
   "zoekronde"   1 volledige zoekronde zonder blokjes
   "rand"        5 keer rechtdoor tot de rand en wegdraaien
-  "stapelplek"  vanaf de start naar plek 1, 2, 3 en 4 (telkens even wachten zodat je kan meten)
+  "dropzone"    vanaf de start naar de dropzone van elke kleur (telkens even wachten zodat je kan
+                meten). Met TEST_LEGEN = True legt hij er ook het bakje leeg. ("stapelplek" mag ook)
 Met VERBINDING = "sim" in parameters.py draait alles in een nagemaakte wereld (sim_wereld.py).
-Klaar als: nooit over de tape, stapelplek binnen +-5 cm.
+Klaar als: nooit over de tape, legplek in de dropzone binnen +-5 cm.
 """
 
 MODUS = "zoekronde"
+TEST_LEGEN = False          # bij MODUS "dropzone" (echte robot): ook het bakje legen op elke legplek
 
 import math
 import random
@@ -30,7 +34,7 @@ from kleur_blokjes import zoek_blokje, teken as teken_blok
 from rand_herkennen import analyseer, teken as teken_rand, tekst as rand_tekst
 
 ZOEK_X = (P.MARGE, P.MAT_BREEDTE - P.MARGE)
-ZOEK_Y = (P.MARGE, P.MAT_LENGTE - P.STAPELSTROOK - P.RIJ_ONDER_STROOK)
+ZOEK_Y = (P.ZONE_DIEPTE + P.ZONE_GANG, P.MAT_LENGTE - P.ZONE_DIEPTE - P.ZONE_GANG)   # zoekveld blijft uit de zones
 GRENS_STRIKT = ((0.08, P.MAT_BREEDTE - 0.08), (0.08, P.MAT_LENGTE - 0.08))   # vangnet
 GRENS_RUIM = ((0.03, P.MAT_BREEDTE - 0.03), (0.03, P.MAT_LENGTE - 0.03))   # bij het opzoeken van een rand
 NORMAAL = {"boven": 90.0, "onder": -90.0, "links": 180.0, "rechts": 0.0}
@@ -38,6 +42,40 @@ NORMAAL = {"boven": 90.0, "onder": -90.0, "links": 180.0, "rechts": 0.0}
 
 def norm_hoek(h):
     return (h + 180.0) % 360.0 - 180.0
+
+
+# ---------------------------------------------------------------------- dropzones
+def zone_rechthoek(kleur, buffer=0.0):
+    """Dropzone van deze kleur als (x0, x1, y0, y1), 'buffer' meter groter aan elke kant."""
+    (mx, my) = P.DROPZONES[kleur]["midden"]
+    return (mx - P.ZONE_BREEDTE / 2 - buffer, mx + P.ZONE_BREEDTE / 2 + buffer,
+            my - P.ZONE_DIEPTE / 2 - buffer, my + P.ZONE_DIEPTE / 2 + buffer)
+
+
+def in_dropzone(x, y, buffer=0.0):
+    """In welke dropzone ligt punt (x, y)? Geeft de kleur, of None (in geen enkele zone)."""
+    for kleur in P.DROPZONES:
+        x0, x1, y0, y1 = zone_rechthoek(kleur, buffer)
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            return kleur
+    return None
+
+
+def verschuiving(bezoek):
+    """Hoeveel verder van de rand hij legt bij het zoveelste bezoek (0 = eerste) aan dezelfde zone."""
+    return min(bezoek * P.DROP_VOLGENDE, P.DROP_MAX_VERSCHUIF)
+
+
+def legplek(kleur, bezoek=0):
+    """Waar het midden van de Bittle staat bij het legen in deze zone: (x, y, kop in graden).
+    Kop = met de rug naar de rand: -90 (naar onder kijken) in een zone boven, +90 in een zone onder.
+    Bij een volgend bezoek ligt de legplek DROP_VOLGENDE verder van de rand."""
+    zone = P.DROPZONES[kleur]
+    x = P.DROP_ZIJ_AFSTAND if zone["zij"] == "links" else P.MAT_BREEDTE - P.DROP_ZIJ_AFSTAND
+    afstand = P.LEGEN_AFSTAND + verschuiving(bezoek)
+    if zone["rand"] == "boven":
+        return x, P.MAT_LENGTE - afstand, -90.0
+    return x, afstand, 90.0
 
 
 class Navigator:
@@ -52,6 +90,8 @@ class Navigator:
         self.rand_actief = True
         self.blok, self.zien, self.kwijt = None, 0, 0
         self.rand_nu, self.laatste_rand = None, None
+        self.bezoeken = {}             # per kleur: hoe vaak al naar de dropzone geweest
+        self.laatste_legplek = None    # (x, y, kop) waar hij de laatste keer legde
         self.status = "start"
         self._punten, self._i = [], 0
         self.einde = time.time() + P.OPRUIM_MAX_TIJD
@@ -72,8 +112,18 @@ class Navigator:
         return (self.x + d * math.cos(h) - opzij * math.sin(h),
                 self.y + d * math.sin(h) + opzij * math.cos(h))
 
-    def in_stapelstrook(self, blok):
-        return self.blok_op_mat(blok)[1] > P.MAT_LENGTE - P.STAPELSTROOK - 0.02
+    def niet_oprapen(self, blok):
+        """True = dit blokje laten liggen: het ligt (volgens de schatting) buiten de mat, of in een
+        dropzone (of tot ZONE_BUFFER erbuiten). Wordt als 'negeer' aan zoek_blokje gegeven."""
+        x, y = self.blok_op_mat(blok)
+        m = 0.03
+        if not (-m <= x <= P.MAT_BREEDTE + m and -m <= y <= P.MAT_LENGTE + m):
+            return True
+        return in_dropzone(x, y, P.ZONE_BUFFER) is not None
+
+    def _negeer_bij_kijken(self, blok):
+        """Niet oprapen, of (bij het zoeken) te ver om te volgen."""
+        return self.niet_oprapen(blok) or (self.zoekend and self.afstand_uit_y(blok["y"]) > P.ZIEN_MAX_AFSTAND)
 
     def kijk(self):
         """1 camerabeeld bekijken: rand en (als er een zoekkleur is) blokje."""
@@ -92,10 +142,8 @@ class Navigator:
         self.laatste_beeld_rand = rand
         if self.rand_actief and rand["dichtbij"]:
             self.rand_nu = rand
-        blok = zoek_blokje(beeld, self.zoekkleur) if self.zoekkleur else None
-        if blok is not None and (self.in_stapelstrook(blok) or
-                                 (self.zoekend and self.afstand_uit_y(blok["y"]) > P.ZIEN_MAX_AFSTAND)):
-            blok = None
+        # eerst de vlekken in een dropzone (en bij het zoeken de te verre) weglaten, DAN kiezen
+        blok = zoek_blokje(beeld, self.zoekkleur, negeer=self._negeer_bij_kijken) if self.zoekkleur else None
         self.blok = blok
         if blok:
             self.zien, self.kwijt = self.zien + 1, 0
@@ -329,33 +377,80 @@ class Navigator:
         if self._punten:
             self._i = (self._i + 1) % len(self._punten)
 
-    # ------------------------------------------------------------ stapelplek
+    # ------------------------------------------------------------ dropzone
+    def naar_dropzone(self, kleur):
+        """Naar de legplek in de dropzone van deze kleur en met de rug naar de boven/onderrand gaan
+        staan (zie DROPZONES_STRATEGIE.md). Onderweg let hij niet op blokjes.
+        Bij een volgend bezoek aan dezelfde zone ligt de legplek DROP_VOLGENDE verder van de rand:
+        zo draait hij nooit vlak naast de stapel van vorige keer."""
+        zone = P.DROPZONES[kleur]
+        boven, links = zone["rand"] == "boven", zone["zij"] == "links"
+        bezoek = self.bezoeken.get(kleur, 0)
+        self.bezoeken[kleur] = bezoek + 1
+        x_doel, y_doel, kop = legplek(kleur, bezoek)
+        doel_afstand = P.LEGEN_AFSTAND + verschuiving(bezoek)    # midden Bittle tot de boven/onderrand
+        self.laatste_legplek = (x_doel, y_doel, kop)
+        oude_kleur, oud_zoekend = self.zoekkleur, self.zoekend
+        self.zoekkleur, self.zoekend = None, False
+        self.status = f"naar dropzone {kleur}"
+        self.log_uit(f"--- naar dropzone {kleur} ({zone['zij']}{zone['rand']}, bezoek {bezoek + 1}, "
+                     f"legplek x={x_doel:.2f} y={y_doel:.2f}) ---")
+        try:
+            # 1. naar de middenkolom, bovenaan of onderaan het zoekveld (daar ligt nooit een stapel)
+            self.ga_naar(P.DROP_AANLOOP_X, ZOEK_Y[1] if boven else ZOEK_Y[0], grenzen=GRENS_STRIKT)
+            # 2. naar de boven/onderrand tot de tape: dan is y juist
+            self.draai_naar(90.0 if boven else -90.0)
+            if self.vooruit(P.MAT_LENGTE, GRENS_RUIM) != "rand":
+                self.log_uit(f"  !! {zone['rand']}rand niet gezien, ik vertrouw op de schatting")
+            else:
+                soort = self.laatste_rand.get("soort") if self.laatste_rand else None
+                if boven and soort != "dubbel":
+                    self.log_uit("  !! enkele lijn gezien waar ik de dubbele bovenrand verwachtte")
+                elif not boven and soort == "dubbel":
+                    self.log_uit("  !! dubbele lijn gezien waar ik de enkele onderrand verwachtte")
+            # 2b. nog in de middenkolom (daar ligt geen stapel): de afstand tot de rand juist zetten,
+            #     zodat hij straks evenwijdig met de rand op de juiste lijn wandelt.
+            #     Te ver: nog wat naar de rand. Te dicht (of een volgend bezoek): omdraaien en wat weg.
+            afstand = (P.MAT_LENGTE - self.y) if boven else self.y
+            if afstand - doel_afstand > 0.02:
+                rand_was, self.rand_actief = self.rand_actief, False
+                try:
+                    self.vooruit(afstand - doel_afstand, GRENS_STRIKT)
+                finally:
+                    self.rand_actief = rand_was
+            elif doel_afstand - afstand > 0.02:
+                self.draai_naar(kop)
+                self.vooruit(doel_afstand - afstand)
+            # 3. langs de rand naar de zijrand tot de tape: dan is x juist (de stapel ligt achter zijn lijn)
+            self.draai_naar(180.0 if links else 0.0)
+            if self.vooruit(P.MAT_BREEDTE, GRENS_RUIM) != "rand":
+                self.log_uit(f"  !! {zone['zij']}rand niet gezien, ik vertrouw op de schatting")
+            # 4. te vroeg gestopt (bv. door de vlag "hoek")? Bijschuiven tot DROP_ZIJ_AFSTAND (vangnet blijft aan)
+            rest = (self.x - x_doel) if links else (x_doel - self.x)
+            if rest > 0.02:
+                rand_was, self.rand_actief = self.rand_actief, False
+                try:
+                    self.vooruit(rest, GRENS_STRIKT)
+                finally:
+                    self.rand_actief = rand_was
+            # 5. rug naar de rand, en bijstellen op LEGEN_AFSTAND (alleen vooruit: achteruit kan hij niet)
+            self.draai_naar(kop)
+            afstand = (P.MAT_LENGTE - self.y) if boven else self.y
+            if doel_afstand - afstand > 0.02:
+                self.vooruit(doel_afstand - afstand)
+            elif afstand - doel_afstand > 0.05:
+                self.log_uit(f"  !! {afstand - doel_afstand:.2f} m te ver van de rand (achteruit kan niet)")
+            self.log(f"in zone {kleur}")
+        finally:
+            self.zoekkleur, self.zoekend = oude_kleur, oud_zoekend
+
+    def weg_van_dropzone(self):
+        """Na het legen: DROP_WEG rechtdoor weg van de rand (zijn kop wijst al van de stapel weg)."""
+        return self.vooruit(P.DROP_WEG, GRENS_STRIKT)
+
     def naar_stapelplek(self, plek):
-        """Naar stapelplek 1..4 en met de rug naar de bovenrand gaan staan."""
-        oude_kleur, self.zoekkleur, self.zoekend = self.zoekkleur, None, False
-        self.status = f"naar plek {plek}"
-        xp = P.STAPEL_EERSTE + (plek - 1) * P.STAPEL_AFSTAND
-        y_rij = P.MAT_LENGTE - P.STAPELSTROOK - P.RIJ_ONDER_STROOK
-        self.log_uit(f"--- naar stapelplek {plek} (x={xp:.2f}) ---")
-        self.ga_naar(self.x, y_rij, grenzen=GRENS_STRIKT)
-        self.draai_naar(180.0)                                  # 1. linkerrand opzoeken
-        if self.vooruit(P.MAT_BREEDTE + 0.2, GRENS_RUIM) != "rand":
-            self.log_uit("  !! linkerrand niet gezien, ik vertrouw op de schatting")
-        self.draai_naar(0.0)                                    # 2. naar de x van de plek
-        if xp - self.x > 0.02:
-            self.vooruit(xp - self.x)
-        self.draai_naar(90.0)                                   # 3. naar boven tot de dubbele lijn
-        if self.vooruit(P.MAT_LENGTE, GRENS_RUIM) == "rand":
-            if self.laatste_rand and self.laatste_rand.get("soort") != "dubbel":
-                self.log_uit("  !! enkele lijn gezien waar ik de dubbele bovenrand verwachtte")
-        else:
-            self.log_uit("  !! bovenrand niet gezien, ik vertrouw op de schatting")
-        self.draai_naar(-90.0)                                  # 4. rug naar de bovenrand
-        afstand = P.MAT_LENGTE - self.y
-        if P.LEGEN_AFSTAND - afstand > 0.02:
-            self.vooruit(P.LEGEN_AFSTAND - afstand)
-        self.zoekkleur = oude_kleur
-        self.log(f"op plek {plek}")
+        """Oude naam: plek 1..4 = de dropzone van de 1e..4e kleur in KLEUR_VOLGORDE."""
+        return self.naar_dropzone(P.KLEUR_VOLGORDE[plek - 1])
 
 
 # ---------------------------------------------------------------------- TEST
@@ -387,15 +482,27 @@ def test(modus=MODUS):
             for _ in range(5):
                 nav.vooruit(3.0, GRENS_RUIM)
                 nav.wegdraaien(nav.laatste_rand)
-        elif modus == "stapelplek":
-            for plek in (1, 2, 3, 4):
-                nav.naar_stapelplek(plek)
+        elif modus in ("dropzone", "stapelplek"):
+            from legen import legen
+            for kleur in P.KLEUR_VOLGORDE:
+                nav.naar_dropzone(kleur)
+                x, y, kop = nav.laatste_legplek
                 if wereld:
                     print("  echte plek in de simulatie:", wereld.positie_tekst())
+                    wereld.vul_bakje(kleur, 3)
+                    legen(b, arm, wereld)
+                    print(" ", wereld.zone_controle(kleur))
                 else:
-                    input(f"  Meet: staat hij op plek {plek} ({P.STAPEL_EERSTE + (plek-1)*P.STAPEL_AFSTAND:.2f} m "
-                          "van de linkerhoek)? Enter = verder")
+                    input(f"  Meet: staat het midden van de Bittle op x={x:.2f} y={y:.2f} (+-5 cm), "
+                          f"kop {kop:+.0f} graden (rug naar de rand)? Enter = verder")
+                    if TEST_LEGEN:
+                        input("  Doe 3 blokjes in het bakje. Enter = legen")
+                        legen(b, arm)
+                        input(f"  Liggen ze in de dropzone van {kleur}? Enter = verder")
+                nav.weg_van_dropzone()
         print(f"Klaar. Afgelegd {nav.afstand_totaal:.1f} m, gedraaid {nav.draaien_totaal:.0f} graden.")
+        if wereld:
+            wereld.resultaat()
     except KeyboardInterrupt:
         print("Gestopt.")
     finally:

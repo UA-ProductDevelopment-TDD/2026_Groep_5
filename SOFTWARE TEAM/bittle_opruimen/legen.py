@@ -1,7 +1,7 @@
 """
-legen.py  -  het bakje leegmaken op de stapelplek
-=================================================
-De Bittle staat al met zijn rug naar de bovenrand (dat doet navigatie.naar_stapelplek).
+legen.py  -  het bakje leegmaken in de dropzone
+===============================================
+De Bittle staat al met zijn rug naar de boven- of onderrand in de dropzone (dat doet navigatie.naar_dropzone).
 Hij gaat diep ZITTEN: voorpoten gestrekt, achterpoten helemaal geplooid. Zo kantelt het bakje
 naar achter en vallen de blokjes achter hem op de stapel. Daarna staat hij weer recht.
 

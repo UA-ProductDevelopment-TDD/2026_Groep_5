@@ -47,13 +47,34 @@ PAUZE_NA_STOP = 0.5         # (V) stabiel staan na elke beweging
 # Oorsprong (0,0) = binnenkant van de linker onderhoek van de tape. x naar rechts, y naar boven.
 MAT_BREEDTE = 1.00          # (V) m
 MAT_LENGTE = 1.50           # (V) m
-STAPELSTROOK = 0.20         # (V) diepte van de strook onder de bovenrand waar de stapels komen
-MARGE = 0.20                # (V) zoekbanen blijven zoveel van de tape (iets verder dan waar hij op de rand reageert)
-START_X, START_Y = 0.20, 0.20   # (V) waar het midden van de Bittle start
+MARGE = 0.20                # (V) zoekbanen blijven zoveel van de linker- en rechtertape (iets verder dan waar hij op de rand reageert)
+START_X, START_Y = 0.50, 0.20   # (V) waar het midden van de Bittle start (onderaan in het midden, tussen 2 dropzones)
 START_HOEK = 90.0           # kop naar boven (+y)
 
+# ============================================================ DROPZONES (1 per kleur, in de 4 hoeken)
+# Zie DROPZONES_STRATEGIE.md. Rechthoek = midden (x, y) + ZONE_BREEDTE x ZONE_DIEPTE, binnenkant van de tape.
+# Op de mat: omtrek met WIT/lichtgrijs schilderstape (zwart = rand, kleur = blokje!).
+ZONE_BREEDTE = 0.30         # (V) m, langs de boven/onderrand
+ZONE_DIEPTE = 0.20          # (V) m, van de boven/onderrand naar binnen
+DROPZONES = {               # (V) "rand" = boven/onder, "zij" = links/rechts: in welke hoek de zone ligt
+    "blauw": {"midden": (0.15, 1.40), "rand": "boven", "zij": "links"},
+    "rood":  {"midden": (0.85, 1.40), "rand": "boven", "zij": "rechts"},
+    "groen": {"midden": (0.15, 0.10), "rand": "onder", "zij": "links"},
+    "geel":  {"midden": (0.85, 0.10), "rand": "onder", "zij": "rechts"},
+}
+ZONE_BUFFER = 0.03          # (V) blokjes tot zoveel buiten een zone ook niet oprapen
+ZONE_GANG = 0.10            # (V) zoekveld blijft zoveel van de zones (zoekveld y = 0,30 .. 1,20)
+DROP_AANLOOP_X = 0.50       # (V) middenkolom waarin hij naar de boven/onderrand rijdt (daar ligt nooit een stapel)
+DROP_ZIJ_AFSTAND = 0.18     # (M) midden Bittle zo ver van de zijrand bij het legen
+DROP_WEG = 0.15             # (V) na het legen zoveel rechtdoor weg van de rand
+DROP_VOLGENDE = 0.05        # (V) bij elk volgend bezoek aan dezelfde zone legt hij zoveel VERDER van de rand
+                            #     (nieuwe stapel net voor de vorige). Anders draait hij vlak naast de oude
+                            #     stapel en veegt zijn achterkant erover.
+DROP_MAX_VERSCHUIF = 0.10   # (M) nooit verder dan dit, anders vallen de blokjes buiten de zone
+                            #     (hangt af van waar de blokjes landen: meten!)
+
 # ============================================================ KLEUREN (blokjes)
-KLEUR_VOLGORDE = ["blauw", "rood", "groen", "geel"]   # (A) vaste volgorde; plek 1 = eerste kleur
+KLEUR_VOLGORDE = ["blauw", "rood", "groen", "geel"]   # (A) volgorde van opruimen; de zone per kleur staat in DROPZONES
 # HSV-grenzen (tint 0-179, verzadiging 0-255, helderheid 0-255).
 # Rood: uit zoek_en_grijp_rood (afgesteld op jullie foto's in "Kleuren foto's/Rood").
 # Blauw: afgesteld op "Kleuren foto's/Blauw" (blokje is daar donker en weinig verzadigd:
@@ -94,7 +115,7 @@ RAND_WEGDRAAI = (120, 150)  # (A) willekeurige draai weg van een gewone rand
 HOEK_WEGDRAAI = 135         # (V) draai in een hoek
 
 # ============================================================ WAT ZIET DE CAMERA WAAR? (M)
-# Om te weten waar een blokje op de mat ligt (bv. om de stapels niet opnieuw op te rapen).
+# Om te weten waar een blokje op de mat ligt (bv. om blokjes in de dropzones niet opnieuw op te rapen).
 # Meten: blokje recht voor de robot leggen, y aflezen in kleur_blokjes.py ("live"), afstand meten
 # van het midden van de Bittle tot het blokje.
 ZICHT_DICHT = (0.95, 0.10)  # (M) (y in beeld, afstand in m): blokje onderaan in beeld ligt 10 cm voor hem
@@ -154,11 +175,9 @@ ARM_SNELHEID = 200          # (V) graden per seconde, zacht starten en stoppen
 ARM_TIK = 0.02              # elke 0,02 s een nieuwe hoek sturen
 CAMERA_BLIND_NA = 0.5       # (A) camera pas 0,5 s na "arm in rust" weer vertrouwen
 
-# ============================================================ BAKJE EN STAPELS
+# ============================================================ BAKJE EN LEGEN (de dropzones staan bij MAT)
 BAKJE_MAX = 4               # (M) zoveel blokjes passen in het bakje
-STAPEL_EERSTE = 0.20        # (V) plek 1 = 20 cm van de linkerhoek (plek 4 dan 20 cm van rechts)
-STAPEL_AFSTAND = 0.20       # (V) elke volgende plek 20 cm verder naar rechts
-LEGEN_AFSTAND = 0.18        # (M) midden van de Bittle zoveel onder de bovenrand bij het legen
+LEGEN_AFSTAND = 0.18        # (M) midden van de Bittle zoveel van de boven- OF onderrand bij het legen
 LEGEN_METHODE = "pose"      # "pose" = eigen zithouding (legen_pose.json of LEGEN_POSE), "skill" = bestaand commando
 LEGEN_SKILL = "khu"         # (M) Petoi-skill "hu" (hands up): gaat op zijn ACHTERPOTEN staan, heft de
                             #     voorpoten en zakt daarna terug. Alternatief: "kbx" (boksen, ook op de
@@ -174,8 +193,8 @@ LEGEN_DUUR = 2.0            # (V) s wachten tot hij helemaal zit (en tot hij wee
 LEGEN_ZIT_TIJD = 1.0        # (V) s wachten na "kbalance" op het einde
 LEGEN_STAPPEN = 1           # (M) in hoeveel commando's hij gaat zitten. 1 = alle poten in 1 keer (de Bittle
                             #     beweegt ze dan zelf tegelijk). Schiet hij te bruusk? Probeer 2 of 3.
+LEGEN_STAP = 3              # (V) max graden per stapje naar de zithouding (legen.py, beweeg_poten). Kleiner = vloeiender
 
-RIJ_ONDER_STROOK = 0.10     # (V) zo ver onder de stapelstrook wandelt hij zijwaarts naar zijn plek
 OPRUIM_MAX_TIJD = 15 * 60   # (V) s, veiligheid: daarna stopt opruimen.py hoe dan ook
 
 # ============================================================ BESTANDEN

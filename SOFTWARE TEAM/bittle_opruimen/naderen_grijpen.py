@@ -10,7 +10,9 @@ Wat erin zit:
   * de camera zit op de arm: tijdens het grijpen kijkt hij niet (arm.camera_mag_kijken)
   * gelukt? klauw-check, en anders met de camera: ligt het blokje er nog? -> max 2 keer opnieuw
   * opgeven na 60 s of als het blokje 15 beelden na elkaar weg is
-  * nooit over de tape: stuit hij op de rand, dan grijpt hij daar
+  * nooit over de tape: stuit hij op de rand, dan grijpt hij daar (alleen als het blokje al bijna
+    op de grijpplek ligt; anders geeft hij het op)
+  * blokjes in een dropzone (nav.niet_oprapen) laat hij altijd liggen
 
 TEST (F5): leg een blokje (kleur TEST_KLEUR) 20-50 cm voor de robot, recht of schuin.
 Klaar als: 8 op 10 keer ligt het in het bakje.
@@ -32,7 +34,7 @@ def ligt_er_nog(nav, kleur, beelden=6):
     gezien = 0
     for _ in range(beelden):
         beeld = nav.cam.lees(na=nav.cam.tijd)
-        if beeld is not None and op_grijpplek(zoek_blokje(beeld, kleur)):
+        if beeld is not None and op_grijpplek(zoek_blokje(beeld, kleur, negeer=nav.niet_oprapen)):
             gezien += 1
     return gezien > beelden // 2
 
@@ -55,9 +57,8 @@ def naderen_en_grijpen(nav, kleur, log=print):
             time.sleep(0.02)
             continue
         beeld = nav.cam.lees(na=nav.cam.tijd)            # wacht op een NIEUW beeld
-        blok = zoek_blokje(beeld, kleur, bij=vorige) if beeld is not None else None
-        if blok is not None and nav.in_stapelstrook(blok):
-            blok = None
+        # blokjes in een dropzone vallen weg VOOR hij kiest (een stapel verbergt zo geen echt blokje)
+        blok = zoek_blokje(beeld, kleur, bij=vorige, negeer=nav.niet_oprapen) if beeld is not None else None
         if blok is None:
             kwijt += 1
             if kwijt >= P.KWIJT_BEELDEN:
@@ -91,6 +92,11 @@ def naderen_en_grijpen(nav, kleur, log=print):
             vorige = (vorige[0] + g / P.CAMERA_BEELDHOEK, vorige[1])   # blokje schuift mee in beeld
         else:                                        # NADEREN
             if nav.vooruit(P.NADER_STAP) in ("rand", "grens"):
+                if P.GRIJP_Y is not None and blok["y"] < P.GRIJP_Y - 2 * P.GRIJP_Y_MARGE:
+                    # het blokje ligt nog ver voor hem (voorbij de rand?): blind grijpen pakt niets
+                    # of een ander blokje
+                    log("  rand bereikt, maar het blokje ligt nog te ver: ik geef het op")
+                    return False
                 log("  rand bereikt: ik grijp hier")
                 vast = arm.grijp_en_drop()
                 return bool(vast) if vast is not None else not ligt_er_nog(nav, kleur)

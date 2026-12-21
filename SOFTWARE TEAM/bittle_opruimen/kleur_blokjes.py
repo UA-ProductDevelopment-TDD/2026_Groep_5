@@ -5,6 +5,7 @@ Zelfde methode als zoek_en_grijp_rood en lego_kleur: HSV-grenzen -> masker -> gr
 
 Wat erin zit:
   * zoek_blokje(beeld, kleur)  -> grootste vlek van die kleur: positie, grootte (of None)
+                                  (negeer=... laat vlekken weg, bv. blokjes in een dropzone)
   * beoordeel(blok, ...)       -> LINKS / RECHTS / NADEREN / GRIJPEN / ZOEKEN
   * afstellen met schuifjes en de grijppositie aflezen
 
@@ -46,9 +47,12 @@ def maak_masker(hsv, kleur, grenzen=None):
     return cv2.morphologyEx(masker, cv2.MORPH_CLOSE, kern)
 
 
-def zoek_blokje(beeld, kleur, hsv=None, grenzen=None, bij=None):
+def zoek_blokje(beeld, kleur, hsv=None, grenzen=None, bij=None, negeer=None):
     """Grootste vlek van deze kleur, of None. bij = (x_afw, y) van het blokje dat je volgt:
     dan kiest hij de vlek die daar het dichtst bij ligt (zo springt hij niet tussen 2 blokjes).
+    negeer = functie(vlek) -> True als die vlek niet mag (bv. een stapel in een dropzone).
+    Die vlekken vallen EERST weg, pas daarna kiest hij de grootste/dichtste. Zo verbergt een
+    grote stapel nooit een echt blokje in hetzelfde beeld.
     Geeft: kader (x,y,b,h), midden (px), deel (oppervlak/beeld), x_afw (-0.5 links .. +0.5 rechts),
            y (0 = boven .. 1 = onder, midden van het blokje)."""
     if hsv is None:
@@ -64,6 +68,8 @@ def zoek_blokje(beeld, kleur, hsv=None, grenzen=None, bij=None):
             kandidaten.append({"kleur": kleur, "kader": (x, y, bb, hh), "midden": (x + bb // 2, y + hh // 2),
                                "oppervlak": opp, "deel": opp / (h * b),
                                "x_afw": (x + bb / 2 - b / 2) / b, "y": (y + hh / 2) / h})
+    if negeer is not None:
+        kandidaten = [k for k in kandidaten if not negeer(k)]
     if not kandidaten:
         return None
     if bij is not None:
