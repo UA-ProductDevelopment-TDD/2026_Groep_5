@@ -195,18 +195,21 @@ NADEREN_ZELFDE_PIXELS = 8   # (V) 2 beelden komen overeen als het middelpunt van
 NADEREN_BEELDEN_MAX = 6   # (V) zoveel beelden proberen om er 2 gelijke na elkaar te krijgen, dan opnieuw (nog niet bewegen)
 # Doorlopend wandelen (NADEREN_MANIER = "doorlopend"): wandelen en bijsturen zonder te stoppen tot het blokje voorbij STOP_LIJN komt.
 NADEREN_MANIER = 'doorlopend'   # tabblad Python scripts > Naderen > Opslaan
-STOP_LIJN = 0.45   # tabblad Python scripts > Naderen > Opslaan
+STOP_LIJN = 0.55   # tabblad Python scripts > Naderen > Opslaan
 STOP_VOORUITKIJK = 2.0   # tabblad Python scripts > Naderen > Opslaan
+STOP_LIJN_BEELDEN = 2   # (V) zoveel beelden na elkaar moet het (straks) voorbij STOP_LIJN zijn: niet stoppen op 1 uitschieter
+DRAAI_PIXELS_PER_S = 850   # (M) zoveel pixels schuift het blokje in beeld per seconde draaien (gemeten 2026-12-26, dichte zone)
 NADEREN_DICHTBIJ_Y = 0.45   # (M) laatst gezien op deze hoogte of lager in de zoekhouding en dan weg = te dichtbij, niet kwijt
 NADEREN_ACHTERUIT_MAX = 4   # (V) zo vaak een stapje achteruit om een te dichtbij blokje weer te zien
 STOP_LIJN_KLEUR = (0, 140, 255)   # BGR, oranje: de stoplijn op het beeld
 CMD_BOCHT_LINKS = "kwkL"   # (V) wandelen met een bocht naar links (voor een Bittle met arm bestaat ook kwkArmL)
 CMD_BOCHT_RECHTS = "kwkR"  # (V) wandelen met een bocht naar rechts
 NADEREN_BOCHT_MIN_S = 0.5   # (V) s minstens in dezelfde gang blijven voor hij weer van gang wisselt
+NADEREN_WANDEL_KWIJT_S = 1.5   # (V) s zonder blokje tijdens het doorlopen voor het "kwijt" is (en minstens DRAAI_KWIJT_BEELDEN beelden)
 NADEREN_WAAKHOND_S = 1.5   # (V) s zonder nieuw beeld tijdens het doorlopen: stilstaan (hij wandelt nooit blind door)
 NADEREN_ZOEKDRAAIEN = 3   # (V) zo vaak bijdraaien naar de laatste kant als hij het blokje na het doorlopen niet terugvindt
 # Arm draaien (naderen.py, modi "arm draaien"): in de dichte zone draait joint 0 (de nek) de arm met camera en klauw links/rechts in plaats van het lichaam.
-ARM_GRADEN_PER_PIXEL = 0.4   # tabblad Python scripts > Naderen > Opslaan
+ARM_GRADEN_PER_PIXEL = 0.2   # tabblad Python scripts > Naderen > Opslaan
 ARM_DRAAI_MAX = 20   # tabblad Python scripts > Naderen > Opslaan
 ARM_DRAAI_RICHTING = -1   # tabblad Python scripts > Naderen > Opslaan
 ARM_DRAAI_RICHTING_MARGE = 0.02   # (V) fractie van de beeldbreedte: wordt het blokje na een armstap zoveel VERDER van het doelvak, dan draait de richting om
@@ -235,12 +238,13 @@ ARM_DRAAI_TEST_TIK = 0.05   # (V) s tussen twee tikken
 ARM_DRAAI_TEST_PAUZE = 1.5  # (V) s stilstaan op elke eindhoek, om te kijken
 # Eigen wandelgang (robot.gang_start): de pootframes van een Petoi-gang uit petoi_skills.json, vanuit het paneel naar ALLEEN de poten (joints 8-15)
 # gestuurd. De arm wordt niet aangeraakt en de firmware speelt geen eigen gang (geen start/stop-overgang die de arm laat bewegen).
-GANG_SKILL = "wkF"          # (A) de gang waarvan de frames gebruikt worden (kwkF = wkF)
+GANG_SKILL = "wkArmF"       # (A) de gang waarvan de frames gebruikt worden: met arm speelt de firmware bij kwkF de gang wkArmF (skill.h)
 GANG_HZ = 25                # (V) pakketten per seconde naar de poten (de Bluetooth-verbinding haalt zo'n 25 tot 50)
-GANG_FRAMES_PER_TIK = 4     # (V) hoeveel frames van de gang elk pakket verder gaat: wkF heeft 111 frames, 25 x 4 = 100 frames/s = 1,1 s per cyclus
+GANG_FRAMES_PER_TIK = 2     # (V) hoeveel frames van de gang elk pakket verder gaat: wkArmF heeft 43 frames, 25 x 2 = 50 frames/s = 0,9 s per cyclus
                             #     Lager = langzamer, hoger = sneller. Afstellen op de snelheid van kwkF (16,8 cm/s, zie KALIBRATIE hieronder)
 # Testmodus w van naderen.py: de eigen gang lopen en kijken of de arm echt stil blijft.
-WANDEL_ARM_TEST_S = 5       # (V) s wandelen tijdens de test
+WANDEL_ARM_TEST_S = 3       # (V) s wandelen, en daarna s draaien, tijdens de test
+GANG_DRAAI_SKILL = "vtL"    # (A) de gang waarvan de frames gebruikt worden om links te draaien (kvtL = vtL)
 GANG_START_WACHT = 0.6      # (V) s wachten nadat de poten in het eerste frame van de gang staan, voor hij gaat lopen
 KLAUW_OPEN = 40   # tabblad Camera > Grijpbeweging > Opslaan
 KLAUW_DICHT = 0   # tabblad Camera > Grijpbeweging > Opslaan
@@ -285,10 +289,10 @@ DOELLIJN_MARGE = 0.03   # tabblad Camera > Zoekhouding en zones > Opslaan
 # DOELLIJN en DOELLIJN_MARGE zijn OUD en worden niet meer gebruikt: het DOELVAK vervangt ze. Het blokje ligt goed (robot.grijpklaar,
 # robot.nader_blokje, grijpen.py) als het MIDDELPUNT van het blokje in het DOELVAK ligt. X/Y = midden van het vak, B/H = breedte en hoogte
 # (fracties van het beeld; 0 = links/boven, 1 = rechts/onder). Instellen met de schuifjes of leren met grijpen.py modus "d".
-DOELVAK_X = 0.61   # tabblad Camera > Zoekhouding en zones > Opslaan
-DOELVAK_Y = 0.69   # tabblad Camera > Zoekhouding en zones > Opslaan
-DOELVAK_B = 0.3   # tabblad Camera > Zoekhouding en zones > Opslaan
-DOELVAK_H = 0.12   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_X = 0.49   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_Y = 0.49   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_B = 0.08   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_H = 0.15   # tabblad Camera > Zoekhouding en zones > Opslaan
 DOELVAK_LEER_POGINGEN = 8    # (V) pogingen in de leermodus van grijpen.py (typ k om eerder te stoppen)
 DOELVAK_LEER_MARGE = 0.03    # (V) bij het leren komt dit (fractie van het beeld) rondom de gelukte posities erbij
 DOELVAK_LEER_MIN = 0.06      # (V) het geleerde vak is nooit kleiner dan dit (breedte en hoogte, fractie van het beeld)

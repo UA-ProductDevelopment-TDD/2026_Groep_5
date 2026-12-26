@@ -734,13 +734,15 @@ def _toon_frame(titel, hoeken, bron, uitgebreid):
     print(f"  petoi_skills.json (16 hoeken): {bron}", flush=True)
 
 
-def grijp_fase_zakken(w, uitgebreid=False):
+def grijp_fase_zakken(w, uitgebreid=False, al_open=False):
     """Fase 1, zakken: klauw open (w['klauw_open']), dan frame 1 t/m P.ZAK_FRAMES van de basisskill met de klauw open en in het
-    laatste frame de extra diepte (w['zak_voor'], w['zak_achter']). w['zak_snelheid'] s tussen de frames."""
+    laatste frame de extra diepte (w['zak_voor'], w['zak_achter']). w['zak_snelheid'] s tussen de frames.
+    al_open=True: de klauw staat al open (naderen.py): het openen vooraf en de wachttijd vallen weg."""
     gyro_voor("grijpen")
     bron = grijp_origineel()
     print(f"Fase 1: zakken, klauw open op {w['klauw_open']}, frame 1 t/m {P.ZAK_FRAMES}.", flush=True)
-    stuur(f"i {P.KLAUW} {w['klauw_open']}", P.KLAUW_OPEN_WACHT)   # eerst echt helemaal open, dán pas zakken
+    if not al_open:
+        stuur(f"i {P.KLAUW} {w['klauw_open']}", P.KLAUW_OPEN_WACHT)   # eerst echt helemaal open, dán pas zakken
     for nummer, hoeken in enumerate(_zak_frames(bron, w), 1):
         _toon_frame(f"Frame {nummer}/{len(bron)}", hoeken, bron[nummer - 1], uitgebreid)
         grijp_frame_sturen(hoeken, w["zak_snelheid"])

@@ -174,8 +174,9 @@ def _camera_vast(w, kleur, wanneer=""):
 
 
 # ------------------------------------------------------------------ grijpen
-def grijpen(kleur=None):
+def grijpen(kleur=None, al_open=False):
     """Grijp een blokje voor de klauw. kleur = de kleur van het blokje (naam in KLEURGRENZEN); zonder kleur telt elke kleur.
+    al_open=True: de klauw staat al open, het openen voor het zakken valt weg.
     Geeft True (blokje vast, klauw dicht, robot staat recht) of False (niets vast, klauw open, robot staat recht)."""
     w = robot.grijp_instellingen()
     pogingen = max(1, int(w["grijp_pogingen"]))
@@ -193,7 +194,7 @@ def grijpen(kleur=None):
     for poging in range(1, pogingen + 1):
         print(f"Poging {poging}/{pogingen} ({manier}-controle{', ' + kleur if kleur else ''})", flush=True)
         if poging == 1:   # na een mislukte poging gaat de arm alleen weer omlaag: niet opnieuw zakken en naar voren schuiven
-            robot.grijp_fase_zakken(w)
+            robot.grijp_fase_zakken(w, al_open=al_open)
             robot.grijp_fase_naar_voor(w)
         robot.grijp_fase_klauw_dicht(w)
         onderaan = meet("1 onderaan")

@@ -31,9 +31,10 @@ import grijpen
 import naar_bakje
 
 
-def grijpen_naar_bakje(kleur):
-    """Grijp een blokje van deze kleur en leg het in het bakje. True = in het bakje gebracht, False = grijpen mislukt."""
-    if not grijpen.grijpen(kleur):
+def grijpen_naar_bakje(kleur, al_open=False):
+    """Grijp een blokje van deze kleur en leg het in het bakje. True = in het bakje gebracht, False = grijpen mislukt.
+    al_open=True: de klauw staat al open (zie grijpen.grijpen)."""
+    if not grijpen.grijpen(kleur, al_open):
         print("Grijpen mislukt: niet naar het bakje.", flush=True)
         return False
     naar_bakje.naar_bakje(arm=robot.laatste_hoek(P.ARM))   # de armhoek die grijpen() als laatste stuurde (frame 5), geen "j" nodig

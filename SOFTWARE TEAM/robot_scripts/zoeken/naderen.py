@@ -5,21 +5,29 @@ Wat het doet: naderen_en_grijpen(kleur) doet naderen(kleur) en daarna meteen gri
 grijpen/grijpen_naar_bakje.py (hetzelfde grijpen als de testmodus van grijpen.py). Mislukt het grijpen, dan kijkt hij of hij het blokje
 nog ziet (zo niet: stapjes achteruit) en nadert en grijpt opnieuw, in totaal hooguit NADER_POGINGEN keer. True = het blokje is in het
 bakje. False = niet, of naderen lukte niet.
-naderen(kleur), de hele tijd met de klauw DICHT (hij gaat pas open als het grijpen begint):
+naderen(kleur), in de zoekhouding met de klauw DICHT, in de dichte zone met de klauw OPEN (zie daar):
   Verre stuk (zoekhouding), op een van twee manieren (NADEREN_MANIER):
     1. draai_naar_blokje(kleur): op de plaats draaien tot het blokje recht voor hem ligt.
     "doorlopend": 2. hij wandelt (CMD_VOORUIT) en kijkt intussen. Ligt het blokje meer dan MIDDEN_MARGE opzij, dan stuurt hij
        bij met CMD_BOCHT_LINKS/RECHTS zonder te stoppen. Hij stopt voorspellend: als y + (zakken per beeld x
-       STOP_VOORUITKIJK) de STOP_LIJN (oranje) haalt: verder bij 3.
+       STOP_VOORUITKIJK) STOP_LIJN_BEELDEN (2) beelden na elkaar de STOP_LIJN (oranje) haalt: verder bij 3. Was het blokje in de
+       kijkhouding niet te zien, dan gaat hij pas weer daarheen als y in de zoekhouding de STOP_LIJN echt haalt; tot dan kleine stapjes.
        Verdwijnt het terwijl het al onder NADEREN_DICHTBIJ_Y lag, dan is het te dichtbij: meteen stoppen, stapjes
        ACHTERUIT_STAP_S tot hij het weer ziet (hooguit NADEREN_ACHTERUIT_MAX), dan alleen nog kleine stapjes.
        Komt er NADEREN_WAAKHOND_S s geen beeld, dan staat hij stil.
     "stapjes":    2. VOORUIT_STAP_S vooruit, stilstaan, arm terug op de zoekhoek, nieuw beeld, en opnieuw vanaf 1, tot het
        blokje in de dichte zone ligt.
-  Dichte zone (dezelfde kijkhouding en hetzelfde DOELVAK als grijpen.py: rechtstaan, arm op NADER_ARMHOEK):
+  Dichte zone (dezelfde kijkhouding en hetzelfde DOELVAK als de leermodus d van grijpen.py: rechtstaan, klauw OPEN op KLAUW_OPEN, arm op
+  NADER_ARMHOEK). De klauw blijft open tijdens het kijken en de stapjes, op de manier van KLAUW_HOUD (grijpen.klauw_open_houden): een
+  wiebel gebeurt alleen tussen twee beelden, en het volgende beeld telt pas NA_BEWEGING_WACHT s later (de klauw staat dan stil).
+  rechtstaan (kup) doet hij alleen bij de eerste keer. Daarna staat hij al zo door kbalance (dezelfde poten). Let op: kbalance na een
+  stapje of draai zet de klauw even dicht, de kijkhouding zet hem meteen weer open.
+  Het grijpen begint met de klauw al open en slaat het openen over. Terug naar de zoekhouding: klauw weer dicht.
     3. elke meting is de MEDIAAN van NADEREN_MEDIAAN_BEELDEN (3) beelden, op het ZWAARTEPUNT van de gekleurde pixels. Afwijkingen in pixels
        t.o.v. het midden van het doelvak (DOELVAK_X/Y). Per ronde 1 handeling:
-       - links/rechts (x): het lichaam draait (draaien van DRAAI_STAP_S naar DRAAI_STAP_MIN_S), of in de arm-modi de arm evenredig (zie boven).
+       - links/rechts (x): het lichaam draait (zo lang als de afwijking vraagt, DRAAI_PIXELS_PER_S, tussen DRAAI_STAP_MIN_S en
+         DRAAI_STAP_S), of in de arm-modi dichtbij de arm evenredig (zie boven). Ver weg (buiten de fijne zone) telt opzij alleen
+         MIDDEN_MARGE: dan stapt hij vooruit, met de arm recht.
        - voor/achter (y): ligt het blokje nog buiten de FIJNE ZONE (meer dan FIJN_ZONE_Y van het doelvak) en te ver: een stapje wandelen,
          VOORUIT_STAP_KLEIN_S naar VOORUIT_STAP_MIN_S. NOOIT achteruit wandelen (dat duwde het blokje weg).
          In de fijne zone, of als het te dichtbij ligt, wandelt hij NIET meer: het lichaam schuift (de schouders van voor- en achterpoten
@@ -44,7 +52,7 @@ Arm draaien (modi d en e, naderen(kleur, arm=True)): hetzelfde naderen, maar in 
   - ligt het blokje links/rechts naast het doelvak (meer dan DOELVAK_TOL_X pixels), dan draait joint 0 EVENREDIG: nieuwe hoek = huidige hoek +
     ARM_GRADEN_PER_PIXEL x afwijking in x (ook bij een grote afwijking dus in een keer bijna goed), binnen +-ARM_DRAAI_MAX graden. Ligt de
     nodige hoek daarbuiten, dan gaat de arm terug naar 0 en draait hij eerst het lichaam een tikje bij (zoals zonder arm).
-  - de richting leert hij zelf: brengt een armstap het blokje VERDER van het doelvak (meer dan ARM_DRAAI_RICHTING_MARGE van de beeldbreedte),
+  - de richting leert hij zelf: brengt een armstap het blokje de VERKEERDE KANT op (meer dan ARM_DRAAI_RICHTING_MARGE van de beeldbreedte),
     dan draait ARM_DRAAI_RICHTING om (+1 of -1) en wordt dat meteen in parameters.py bewaard (alleen die regel).
   - ziet hij het blokje dichtbij niet, dan kijkt hij eerst met de arm op -ARM_SCAN_HOEK, +ARM_SCAN_HOEK en 0 voor hij het lichaam draait of opgeeft.
   - kbalance en kup zetten joint 0 weer op 0: na elke beweging stuurt hij de armhoek opnieuw. Tijdens het grijpen en de zwaai naar het bakje
@@ -66,7 +74,9 @@ Hoe testen: tabblad Robot > Connect Bittle en tabblad Camera > Connect, dan ▶ 
   d: "naderen (arm draaien)": zoals n, maar in de dichte zone draait de arm. Leg het blokje ook eens schuin: links/rechts naast het doelvak.
   e: "naderen en grijpen (arm draaien)": zoals d, dan meteen grijpen_naar_bakje(kleur) met de arm in die zijhoek; daarna "In het bakje? j/n".
 
-Testmodus w (arm_stil_wandelen): typ w, zet hem met vrije ruimte neer en druk Enter. Hij wandelt WANDEL_ARM_TEST_S s met de gewone kwkF, zonder dat het script\niets naar de arm stuurt: de aangepaste firmware (skill.h) houdt joints 0-2 in een gang vast. Jij antwoordt of de arm stil bleef bij het starten,\ntijdens het wandelen en bij het stoppen.
+Testmodus w (arm_stil_wandelen): typ w, zet hem met vrije ruimte rondom neer en druk Enter. Hij wandelt WANDEL_ARM_TEST_S s vooruit en draait
+dan even lang naar links, met ALLEEN de poten (GANG_SKILL, GANG_DRAAI_SKILL; geen kbalance), dus de arm krijgt geen commando. Jij antwoordt of
+de arm stil bleef en of hij goed wandelde en draaide.
 
 Testmodus a (arm_draaien): typ a, kies een kleur, druk Enter. Joint 0 (de nek) gaat rustig naar -20, 0, +20 en 0 (ARM_DRAAI_TEST_*
 in parameters.py), met het live beeld erbij. Kijk of arm en camera links/rechts draaien en welke kant + is; je beantwoordt dat in OUTPUT.
@@ -103,6 +113,8 @@ _laatste = {"stil": 0.0, "z": None, "x": None, "y": None, "doelvak_x": None}
 _nek = {"hoek": 0}
 # eind = (dx, dy) in pixels van de laatste meting in de dichte zone (voor grijplog.csv).
 _laatste["eind"] = None
+# houd = grijpen.klauw_open_houden() zolang hij in de dichte zone kijkt (klauw open); None = de klauw hoort niet open gehouden te worden.
+_laatste["houd"] = None
 LOG_KOP = ["tijd", "kleur", "eind_dx_px", "eind_dy_px", "armhoek", "lichaamsverschuiving", "gelukt"]
 
 
@@ -162,7 +174,8 @@ def _doorlopen(kleur, einde):
     robot.gyro_voor("wandelen")
     hond = _Waakhond()
     gang, gewisseld, kwijt = None, 0.0, 0
-    vorige_y = None
+    vorige_y, over = None, 0   # over = zoveel beelden na elkaar haalt het de STOP_LIJN
+    gezien = time.time()   # wanneer het blokje het laatst in beeld was
     try:
         hond.voed()
         robot.start_lopen(P.CMD_VOORUIT)
@@ -181,21 +194,24 @@ def _doorlopen(kleur, einde):
                 if _was_dichtbij():
                     print(f"Uit beeld terwijl het dichtbij was (y = {_laatste['y']:.2f}): te dichtbij, meteen stoppen.", flush=True)
                     return "dichtbij"
-                kwijt += 1
-                print(f"Tijdens het wandelen geen {kleur} blokje ({kwijt}/{P.DRAAI_KWIJT_BEELDEN}).", flush=True)
-                if kwijt >= P.DRAAI_KWIJT_BEELDEN:
-                    print("Kwijt: stoppen en opnieuw zoeken.", flush=True)
+                kwijt += 1   # gemiste beelden na elkaar
+                weg = time.time() - gezien
+                if kwijt >= P.DRAAI_KWIJT_BEELDEN and weg >= P.NADEREN_WANDEL_KWIJT_S:   # in tijd: bij 30 beelden/s zijn 3 beelden maar 0,1 s
+                    print(f"Al {weg:.1f} s geen {kleur} blokje. Kwijt: stoppen en opnieuw zoeken.", flush=True)
                     return None
+                if kwijt == 1:
+                    print(f"Tijdens het wandelen even geen {kleur} blokje: hij loopt hooguit {P.NADEREN_WANDEL_KWIJT_S:g} s door.", flush=True)
                 continue
             x, y = z.midden
             scheef = x - z.w["doelvak_x"]
             zakt = 0.0 if vorige_y is None else max(0.0, (y - vorige_y) / (kwijt + 1))   # per beeld, ook over gemiste beelden
-            vorige_y, kwijt = y, 0
+            vorige_y, kwijt, gezien = y, 0, time.time()
             _onthoud(z)
             straks = y + zakt * w["vooruitkijk"]
             print(f"  Wandelen: y = {y:.2f}, zakt {zakt:.2f} per beeld, straks {straks:.2f} (STOP_LIJN {w['stop_lijn']:.2f}), "
                   f"zijafwijking {scheef:+.2f}, beeld in {duur:.2f} s.", flush=True)
-            if straks >= w["stop_lijn"]:
+            over = over + 1 if straks >= w["stop_lijn"] else 0
+            if over >= P.STOP_LIJN_BEELDEN:   # niet op 1 uitschieter stoppen
                 print("Haalt de STOP_LIJN: stoppen, dan kleine stapjes.", flush=True)
                 return True
             if abs(scheef) > marge:
@@ -218,6 +234,12 @@ def _bewogen():
     _laatste["stil"] = time.time()
 
 
+def _na_draai():
+    """Na een draai van draai_naar_blokje: kbalance zette de arm op 0, dus eerst terug op de zoekhoek, anders kijkt hij te laag."""
+    _zoek_arm()
+    _bewogen()
+
+
 def _zelfde(a, b):
     """Zeggen twee beelden hetzelfde? Allebei niets gezien, of het middelpunt hooguit NADEREN_ZELFDE_PIXELS pixels verschoven."""
     if a.vlek is None or b.vlek is None:
@@ -225,6 +247,19 @@ def _zelfde(a, b):
     hoogte, breedte = b.beeld.shape[:2]
     return (abs(a.midden[0] - b.midden[0]) * breedte <= P.NADEREN_ZELFDE_PIXELS
             and abs(a.midden[1] - b.midden[1]) * hoogte <= P.NADEREN_ZELFDE_PIXELS)
+
+
+def _klauw_houden(na):
+    """Voor elk beeld aanroepen: houdt de klauw open (alleen in de dichte zone). Bewoog de klauw nu, dan telt pas een beeld van
+    NA_BEWEGING_WACHT s later. Geeft het tijdstip waarna het volgende beeld mag komen (minstens 'na')."""
+    houd = _laatste["houd"]
+    if houd is None:
+        return na
+    aantal = houd.aantal()
+    houd()
+    if houd.aantal() == aantal:
+        return na
+    return max(na, time.time() + robot.naderen_instellingen()["wacht"])
 
 
 def _zwaartepunt(z):
@@ -248,6 +283,7 @@ def _kijk_mediaan(kleur):
     na = _laatste["stil"] + robot.naderen_instellingen()["wacht"]
     zichten = []
     for _ in range(P.NADEREN_MEDIAAN_BEELDEN):
+        na = _klauw_houden(na)
         zichten.append(robot.zie_blokje(kleur, na=na))
         na = robot.beeld_info()["tijd"]
     gezien = [z for z in zichten if z.vlek is not None]
@@ -274,9 +310,9 @@ def _kijk(kleur, mediaan=False):
     if mediaan:
         return _kijk_mediaan(kleur)
     wacht = robot.naderen_instellingen()["wacht"]
-    vorige = robot.zie_blokje(kleur, na=_laatste["stil"] + wacht)   # het eerste beeld dat NA het stoppen (en het uitwiebelen) binnenkwam
+    vorige = robot.zie_blokje(kleur, na=_klauw_houden(_laatste["stil"] + wacht))   # het eerste beeld dat NA het stoppen (en het uitwiebelen) binnenkwam
     for _ in range(P.NADEREN_BEELDEN_MAX - 1):
-        z = robot.zie_blokje(kleur, na=robot.beeld_info()["tijd"])   # en dan telkens een beeld dat nieuwer is dan het vorige
+        z = robot.zie_blokje(kleur, na=_klauw_houden(robot.beeld_info()["tijd"]))   # en dan telkens een beeld dat nieuwer is dan het vorige
         if _zelfde(vorige, z):
             print(f"  Twee beelden komen overeen; gebruikt beeld {robot.beeld_info()['tijd'] - _laatste['stil']:.2f} s na stil.", flush=True)
             _laatste["z"] = z
@@ -302,10 +338,15 @@ def _zoek_arm():
     robot.stuur(f"i {P.ARM} {robot.zoekinstellingen()['arm']}", P.NADER_WACHT)
 
 
-def _nek_zetten(hoek):
-    """Joint 0 (de nek: draait arm, camera en klauw links/rechts) naar 'hoek' graden."""
+def _nek_zetten(hoek, van=None):
+    """Joint 0 (de nek: draait arm, camera en klauw links/rechts) rustig naar 'hoek' graden, in stapjes (_nek_naar). van = waar hij nu echt
+    staat, als dat niet de laatst bevolen hoek is (na kbalance: 0)."""
+    van = _nek["hoek"] if van is None else van
     _nek["hoek"] = int(hoek)
-    robot.stuur(f"i {P.NEK} {_nek['hoek']}")
+    if van == _nek["hoek"]:
+        robot.stuur(f"i {P.NEK} {_nek['hoek']}")
+    else:
+        _nek_naar(van, _nek["hoek"])
 
 
 def _nek_terug():
@@ -317,22 +358,25 @@ def _nek_terug():
 
 def _zoekhouding():
     _nek["hoek"] = 0   # rechtstaan (kup) zet joint 0 weer op 0
+    _laatste["houd"] = None   # de klauw gaat weer dicht
     robot.zoekhouding()
     robot.stuur(f"i {P.KLAUW} {robot.grijp_instellingen()['klauw_dicht']}")
     _bewogen()
 
 
-def _kijkhouding():
-    """Dezelfde houding als grijpen.py voor het doelvak: rechtstaan, arm op NADER_ARMHOEK. De klauw blijft dicht.
+def _kijkhouding(eerst=False):
+    """Dezelfde houding als de leermodus d van grijpen.py: klauw OPEN, arm op NADER_ARMHOEK. eerst=True (binnenkomen in de dichte zone):
+    eerst rechtstaan. Daarna niet meer: na een beweging staat hij al recht door kbalance.
     Stond joint 0 gedraaid (arm draaien) of het lichaam verschoven (fijne zone), dan krijgen ze dezelfde waarde opnieuw: kup en kbalance
     zetten ze op 0."""
     schuif = robot.LICHAAM_SCHUIF
-    robot.rechtstaan()
-    robot.kijkhouding(klauw_dicht=True)
+    if eerst:
+        robot.rechtstaan()
+    robot.kijkhouding(klauw_open=True)
     if schuif:
         robot.lichaam_schuiven(schuif)
     if _nek["hoek"]:
-        robot.stuur(f"i {P.NEK} {_nek['hoek']}")
+        _nek_zetten(_nek["hoek"], van=0)   # kbalance zette joint 0 op 0
     _bewogen()
 
 
@@ -445,10 +489,12 @@ def _laatste_stuk(kleur, einde, arm=False):
         achteruit). In de fijne zone, of als het te dichtbij ligt, wandelt hij NIET meer: het lichaam schuift (schouders voor- en achterpoten
         gelijk, de voeten blijven staan), FIJN_GRADEN_PER_PIXEL x afwijking, binnen +-FIJN_MAX graden.
     Bij True blijven de armhoek en de lichaamsverschuiving staan voor het grijpen."""
-    _kijkhouding()
+    _kijkhouding(eerst=True)
+    _laatste["houd"] = grijpen.klauw_open_houden()
     gezien, vorige = False, None
     goed = kwijt = 0
-    voor_arm = voor_schuif = None   # |afwijking| in pixels voor de laatste arm- of schuifstap: daarmee zie ik of die de goede kant op ging
+    # voor_arm = (dx, graden gedraaid) van de laatste armstap, voor_schuif = |dy| voor de laatste schuifstap: ging die de goede kant op?
+    voor_arm = voor_schuif = None
     _laatste["eind"] = None
     while time.time() < einde:
         w = robot.naderen_instellingen()
@@ -498,10 +544,12 @@ def _laatste_stuk(kleur, einde, arm=False):
                 return True
             continue
         goed = 0
-        # De richtingen leren: werd de afwijking na de vorige arm- of schuifstap GROTER, dan klopt het teken niet.
-        if vorige_arm is not None and abs(dx) > vorige_arm + P.ARM_DRAAI_RICHTING_MARGE * breedte:
+        # De richtingen leren. Arm: alleen omdraaien als het blokje de VERKEERDE KANT op ging. Voorbij het doel schieten telt niet:
+        # dan klopt de richting, en is de stap alleen te groot.
+        if (vorige_arm is not None and abs(dx - vorige_arm[0]) > P.ARM_DRAAI_RICHTING_MARGE * breedte
+                and (dx - vorige_arm[0]) * vorige_arm[1] * w["arm_richting"] > 0):
             w["arm_richting"] = -w["arm_richting"]
-            print(f"{tekst}: de armstap bracht het blokje VERDER van het doelvak ({vorige_arm:.0f} -> {abs(dx):.0f} px): "
+            print(f"{tekst}: de armstap bracht het blokje de VERKEERDE kant op ({vorige_arm[0]:+.0f} -> {dx:+.0f} px): "
                   f"ARM_DRAAI_RICHTING wordt {w['arm_richting']:+d} (bewaard in parameters.py).", flush=True)
             robot.arm_richting_opslaan(w["arm_richting"])
         if vorige_schuif is not None and abs(dy) > vorige_schuif + P.FIJN_RICHTING_MARGE_PX:
@@ -509,9 +557,13 @@ def _laatste_stuk(kleur, einde, arm=False):
             print(f"{tekst}: de verschuiving bracht het blokje VERDER van het doelvak ({vorige_schuif:.0f} -> {abs(dy):.0f} px): "
                   f"FIJN_RICHTING wordt {w['fijn_richting']:+d} (bewaard in parameters.py).", flush=True)
             robot.fijn_richting_opslaan(w["fijn_richting"])
-        if abs(dx) > w["tol_x"]:
-            kant = "links" if dx < 0 else "rechts"
-            if arm:
+        # Ver weg (boven de fijne zone) is opzij maar ruw nodig: eerst dichterbij komen. De strenge DOELVAK_TOL_X geldt pas dichtbij.
+        ver = fout_y < 0 and abs(fout_y) > w["fijn_zone"]
+        mag_x = max(w["tol_x"], draaien["marge"] * breedte) if ver else w["tol_x"]
+        dx_lichaam = dx + _nek["hoek"] / (w["arm_richting"] * w["arm_gpp"])   # waar het blokje zou liggen met de arm op 0
+        if abs(dx_lichaam if ver else dx) > mag_x:
+            if arm and not ver:
+                kant = "links" if dx < 0 else "rechts"
                 doel = _nek["hoek"] + w["arm_richting"] * w["arm_gpp"] * dx
                 if abs(doel) <= w["arm_max"]:
                     nieuw = int(round(doel))
@@ -519,18 +571,28 @@ def _laatste_stuk(kleur, einde, arm=False):
                         nieuw += 1 if w["arm_richting"] * dx > 0 else -1   # minstens 1 graad de goede kant op
                     print(f"{tekst}: blokje {kant}, arm van {_nek['hoek']:+d} naar {nieuw:+d} graden "
                           f"({w['arm_gpp']:g} graden per pixel, grens +-{w['arm_max']}).", flush=True)
-                    voor_arm = abs(dx)
+                    voor_arm = (dx, nieuw - _nek["hoek"])
                     _nek_zetten(nieuw)
                     _bewogen()
                     vorige = "arm"
                     continue
                 print(f"{tekst}: de nodige armhoek {doel:+.0f} ligt buiten +-{w['arm_max']} graden: arm terug naar 0 en eerst het lichaam bijdraaien.", flush=True)
                 _nek_zetten(0)
-            stap = _schaal(fractie, w["draai_min"], draaien["stap"])
+            elif _nek["hoek"]:
+                _nek_zetten(0)
+            kant = "links" if dx_lichaam < 0 else "rechts"
+            # Zo lang draaien als de afwijking vraagt (gemeten: DRAAI_PIXELS_PER_S), nooit korter dan draai_min of langer dan een gewone draai.
+            stap = min(draaien["stap"], max(w["draai_min"], abs(dx_lichaam) / P.DRAAI_PIXELS_PER_S))
             print(f"{tekst}: {stap:.2f} s draaien naar {kant}.", flush=True)
             (robot.draai_links if kant == "links" else robot.draai_rechts)(stap)
             vorige = "draai"
-        elif fout_y < 0 and abs(fout_y) > w["fijn_zone"]:
+        elif ver and _nek["hoek"]:
+            print(f"{tekst}: nog ver: eerst de arm recht, dan wandelen.", flush=True)
+            _nek_zetten(0)
+            _bewogen()
+            vorige = "arm"
+            continue
+        elif ver:
             stap = _schaal(fractie, w["stap_min"], w["klein"])
             print(f"{tekst}: nog buiten de fijne zone (meer dan {w['fijn_zone']:g} van het doelvak): {stap:.2f} s vooruit.", flush=True)
             robot.vooruit(stap)
@@ -558,7 +620,7 @@ def _laatste_stuk(kleur, einde, arm=False):
 
 def naderen(kleur, arm=False):
     """Draai en wandel naar het blokje van 'kleur' tot zijn middelpunt in het DOELVAK ligt. Grijpt niet.
-    True = het ligt goed om te grijpen (hij staat in de kijkhouding met DICHTE klauw); False = kwijt of niet binnen de tijd.
+    True = het ligt goed om te grijpen (hij staat in de kijkhouding met OPEN klauw); False = kwijt of niet binnen de tijd.
     arm=True: in de dichte zone draait de arm (joint 0) het blokje in het doelvak; bij True blijft joint 0 op die hoek staan
     (de aanroeper zet hem terug met _nek_terug() als hij klaar is)."""
     maximum = robot.naderen_instellingen()["max"]
@@ -573,7 +635,7 @@ def naderen(kleur, arm=False):
                 return False
             zoekpogingen += 1
             _zoeken(zoekpogingen)
-        gedraaid = draai_naar_blokje.draai_naar_blokje(kleur, kijk=_kijk_zoek, bewogen=_bewogen)
+        gedraaid = draai_naar_blokje.draai_naar_blokje(kleur, kijk=_kijk_zoek, bewogen=_na_draai)
         if gedraaid is None:
             continue   # nog geen twee gelijke beelden
         if not gedraaid:
@@ -593,7 +655,9 @@ def naderen(kleur, arm=False):
             gekomen = _doorlopen(kleur, einde)
             if gekomen is False:
                 break
-            _bewogen()   # de arm blijft op de zoekhoek: de firmware laat kbalance hem vasthouden
+            if gekomen is not True:
+                _zoek_arm()   # kbalance zette de arm op 0: terug op de zoekhoek voor hij verder kijkt (aan de STOP_LIJN gaat hij naar beneden)
+            _bewogen()
             if gekomen == "dichtbij":
                 kleine_stapjes = True
                 opnieuw_zoeken = not _achteruit_tot_zichtbaar(kleur)
@@ -601,7 +665,8 @@ def naderen(kleur, arm=False):
             if gekomen is None:
                 opnieuw_zoeken = True
                 continue
-        if doorlopend or z.afstand == "dicht":
+        # Na een mislukte blik in de kijkhouding pas weer daarheen als het blokje de STOP_LIJN echt haalt; tot dan kleine stapjes.
+        if doorlopend and (not kleine_stapjes or z.midden[1] >= w["stop_lijn"]) or not doorlopend and z.afstand == "dicht":
             print("Kijkhouding en kleine stapjes.", flush=True)
             uitkomst = _laatste_stuk(kleur, einde, arm)
             if uitkomst == "kwijt":
@@ -626,7 +691,7 @@ def naderen(kleur, arm=False):
             print(f"Het ligt nog voor hem: {w['klein']:g} s vooruit.", flush=True)
             stap = w["klein"]
         else:
-            stap = w["stap"]
+            stap = w["klein"] if doorlopend else w["stap"]
             print(f"{waar}: {stap:g} s vooruit.", flush=True)
         robot.vooruit(stap)
         _zoek_arm()
@@ -660,7 +725,7 @@ def naderen_en_grijpen(kleur, arm=False):
             armhoek, schuif, eind = _nek["hoek"], robot.LICHAAM_SCHUIF, _laatste["eind"]
             print(f"Grijpen met de arm (joint {P.NEK}) op {armhoek:+d} graden en het lichaam {schuif:+d} graden verschoven; "
                   f"die blijven staan tot na het bakje.", flush=True)
-            gelukt = grijpen_naar_bakje.grijpen_naar_bakje(kleur)
+            gelukt = grijpen_naar_bakje.grijpen_naar_bakje(kleur, al_open=True)   # de klauw staat al open van het naderen
             _log_grijp(kleur, gelukt, armhoek, schuif, eind)
             if gelukt:
                 return True
@@ -742,27 +807,24 @@ def arm_draaien(kleur=None):
 
 
 def arm_stil_wandelen():
-    """Testmodus w: blijft de arm (joint 1) stil tijdens de gewone kwkF, nu de firmware de arm in een gang vasthoudt (skill.h)? Zoekhouding,
-    kwkF WANDEL_ARM_TEST_S s lang (gyro volgens "wandelen"), dan kbalance. Er worden GEEN losse "i 1"-commando's gestuurd: de firmware moet de
-    arm zelf vasthouden. OUTPUT zegt wat hij deed; jij zegt of de arm stil bleef tijdens het wandelen en hoe het stoppen ging."""
-    hoek = robot.zoekinstellingen()["arm"]
+    """Testmodus w: wandelen en links draaien met ALLEEN de poten (robot.gang_start: het paneel stuurt de frames van de gang), zonder kwkF, kvtL
+    of kbalance. De arm krijgt geen enkel commando. Jij zegt of de arm stil bleef en of hij goed wandelde en draaide."""
     _zoekhouding()
-    robot.vraag(f"Zet hem met ruim {P.WANDEL_ARM_TEST_S:g} s vrije ruimte voor zich en druk Enter. Hij wandelt met {P.CMD_VOORUIT}; de arm (joint {P.ARM}) "
-                f"moet op {hoek} blijven, zonder dat het script iets naar de arm stuurt (dat doet de nieuwe firmware)")
-    robot.gyro_voor("wandelen")
-    begin = time.time()
-    robot.start_lopen(P.CMD_VOORUIT)
-    try:
-        time.sleep(P.WANDEL_ARM_TEST_S)
-    finally:
-        robot.stop_lopen()
-    print(f"Gedaan: {P.CMD_VOORUIT} {time.time() - begin:.1f} s, zonder één commando naar de arm, daarna {P.CMD_STIL}.", flush=True)
-    start = grijpen.vraag_ja_nee("Bleef de arm stil bij het STARTEN van het wandelen (geen op en neer)? j/n")
-    tijdens = grijpen.vraag_ja_nee("Bleef de arm stil TIJDENS het wandelen? j/n")
-    stop = grijpen.vraag_ja_nee("Bleef de arm rustig bij het STOPPEN (geen rare beweging)? j/n")
-    print(f"Resultaat: start {'goed' if start else 'NIET goed'}, tijdens {'goed' if tijdens else 'NIET goed'}, stoppen {'goed' if stop else 'NIET goed'}. "
-          + ("De firmware houdt de arm vast: modus e kan zo wandelen." if start and tijdens else
-             "Is de nieuwe firmware wel geüpload (skill.h)? Zo ja: stuur de OUTPUT en wat je zag."), flush=True)
+    robot.vraag(f"Zet hem met vrije ruimte rondom en druk Enter. Hij wandelt {P.WANDEL_ARM_TEST_S:g} s vooruit, stopt, en draait dan "
+                f"{P.WANDEL_ARM_TEST_S:g} s naar links. Alleen de poten bewegen (Stop in het paneel stopt hem)")
+    for wat, actie, gang in (("vooruit", "wandelen", P.GANG_SKILL), ("links draaien", "draaien", P.GANG_DRAAI_SKILL)):
+        robot.gyro_voor(actie)
+        print(f"{wat}: {P.WANDEL_ARM_TEST_S:g} s met de poten ({gang}).", flush=True)
+        try:
+            robot.gang_start(gang)
+            time.sleep(P.WANDEL_ARM_TEST_S)
+        finally:
+            robot.gang_stop()
+    stil = grijpen.vraag_ja_nee("Bleef de arm de HELE tijd stil (starten, lopen, stoppen, draaien)? j/n")
+    vooruit = grijpen.vraag_ja_nee("Wandelde hij goed vooruit (ongeveer zoals anders)? j/n")
+    links = grijpen.vraag_ja_nee("Draaide hij goed naar links? j/n")
+    print(f"Resultaat: arm {'stil' if stil else 'NIET stil'}, vooruit {'goed' if vooruit else 'NIET goed'}, "
+          f"links draaien {'goed' if links else 'NIET goed'}.", flush=True)
 
 def main():
     robot.controleer(robot=True, camera=True)
@@ -771,7 +833,7 @@ def main():
         while True:
             keuze = robot.vraag("n = naderen, g = naderen en grijpen, d = naderen (arm draaien), "
                                 "e = naderen en grijpen (arm draaien), a = arm_draaien (test), "
-                                "w = arm stil tijdens wandelen (test): n/g/d/e/a/w").strip().lower()
+                                "w = wandelen met alleen de poten (test): n/g/d/e/a/w").strip().lower()
             if keuze in ("n", "g", "d", "e", "a", "w"):
                 break
             print("  Typ n, g, d, e, a of w.")

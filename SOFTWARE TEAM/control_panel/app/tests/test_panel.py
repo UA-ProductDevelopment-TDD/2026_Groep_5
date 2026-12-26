@@ -612,6 +612,9 @@ class NaderTest(unittest.TestCase):
         self.robot.lichaam_vergeet()
         self.script._nek['hoek'] = 0
         self.script._laatste['eind'] = None
+        ramp = mock.patch.object(self.robot.P, 'ARM_DRAAI_TEST_STAP', 180)   # joint 0 in one command: easier to read
+        ramp.start()
+        self.addCleanup(ramp.stop)
         log = Path(tempfile.mkdtemp()) / 'grijplog.csv'   # naderen_en_grijpen logs: never into the real docs folder
         patch = mock.patch.object(self.robot.P, 'GRIJPLOG', str(log))
         patch.start()
@@ -706,12 +709,14 @@ class NaderTest(unittest.TestCase):
             if command == P.CMD_VOORUIT:
                 self.assertEqual(sent[i + 1:i + 4], [P.GYRO_AAN_CMD, P.CMD_STIL, f'i {P.ARM} 7'])
 
-    def test_the_claw_is_never_opened(self):
+    def test_the_claw_opens_in_the_close_zone(self):
         P = self.robot.P
         result, sent = self.run_nader(far=('ver', 'dicht'), near=['links', 'ver', *self.good()])
         self.assertTrue(result)
-        claw = [c for c in sent if c.startswith(f'i {P.KLAUW} ')]
-        self.assertEqual(set(claw), {f'i {P.KLAUW} 0'})
+        opened = sent.index(f'i {P.KLAUW} 40')
+        self.assertIn(f'i {P.KLAUW} 0', sent[:opened])                 # closed on the way there
+        self.assertNotIn(f'i {P.KLAUW} 0', sent[opened:])
+        self.assertEqual(sent[opened:].count(P.CMD_RECHT), 0)          # kup would close it
 
     def pose(self, shoulders):
         """The #pose command lichaam_schuiven sends for these shoulder degrees (knees stay on GRIJP_STAND, 30)."""
@@ -720,8 +725,8 @@ class NaderTest(unittest.TestCase):
     def poses(self, sent):
         return [c for c in sent if c.startswith('#pose ')]
 
-    def test_smaller_walking_steps_the_closer_it_gets_and_smaller_turns(self):
-        result, _ = self.run_nader(near=[(0.6, 0.1), (0.6, 0.4), (0.9, 0.1), (0.9, 0.7), *self.good()])
+    def test_smaller_walking_steps_the_closer_it_gets_and_turns_as_long_as_needed(self):
+        result, _ = self.run_nader(near=[(0.6, 0.1), (0.6, 0.4), (0.9, 0.7), (0.7, 0.7), *self.good()])
         self.assertTrue(result)
         self.assertEqual(self.moves(), ['voor', 'voor', 'rechts', 'rechts'])
         forward, turns = [s for _, s in self.stappen[:2]], [s for _, s in self.stappen[2:]]
@@ -836,12 +841,31 @@ class NaderTest(unittest.TestCase):
         self.assertTrue(result)
         self.assertEqual(self.nek(sent), [-P.ARM_SCAN_HOEK, P.ARM_SCAN_HOEK, 0])
 
-    def test_the_arm_angle_is_sent_again_after_the_body_moved(self):
-        # arm -19, then too far (0.3) -> a forward step (kbalance resets joint 0), the angle comes back
-        result, sent = self.run_nader(near=[(0.45, 0.7), (0.6, 0.4), *self.good()], arm=True)
+    def test_far_away_the_arm_goes_straight_and_it_walks(self):
+        # arm -19, then too far (0.3) -> first the arm back to 0, then a forward step
+        result, sent = self.run_nader(near=[(0.45, 0.7), (0.6, 0.4), (0.6, 0.4), *self.good()], arm=True)
         self.assertTrue(result)
         self.assertEqual(self.moves(), ['voor'])
-        self.assertEqual(self.nek(sent), [-19, -19])
+        self.assertEqual(self.nek(sent), [-19, 0])
+
+    def test_far_away_a_little_to_the_side_does_not_stop_it_from_walking(self):
+        result, _ = self.run_nader(near=[(0.7, 0.4), *self.good()], arm=True)   # 32 px off: within MIDDEN_MARGE (48 px)
+        self.assertTrue(result)
+        self.assertEqual(self.moves(), ['voor'])
+
+    def test_overshooting_does_not_flip_the_arm_direction(self):
+        saved = []
+        with mock.patch.object(self.robot, 'arm_richting_opslaan', saved.append):
+            result, _ = self.run_nader(near=[(0.45, 0.7), (0.75, 0.7), *self.good()], arm=True)   # 48 px left -> 48 px right
+        self.assertTrue(result)
+        self.assertEqual(saved, [])
+
+    def test_the_arm_turns_in_small_steps(self):
+        sent = []
+        with mock.patch.object(self.robot.P, 'ARM_DRAAI_TEST_STAP', 5), \
+                mock.patch.object(self.robot, '_vraag', self.fake_vraag(sent)), mock.patch.object(self.robot.time, 'sleep', lambda s: None):
+            self.script._nek_zetten(-12)
+        self.assertEqual(self.nek(sent), [-5, -10, -12])
 
     def test_without_arm_joint_0_is_never_sent(self):
         result, sent = self.run_nader(near=['links', 'ver', *self.good()])
@@ -910,7 +934,7 @@ class NaderTest(unittest.TestCase):
             self.assertIsNone(self.script.draai_naar_blokje.draai_naar_blokje('rood', kijk=lambda kleur: None))
         self.assertNotIn(self.robot.P.CMD_LINKS, sent)
 
-    def walk(self, *places, watchdog=60, slow=None, w=None):
+    def walk(self, *places, watchdog=60, slow=None, w=None, lost_after=0):
         """_doorlopen() seeing these places in turn while walking: (result, commands). (x, y) or None (not seen).
         slow = seconds the second picture takes."""
         import time
@@ -928,7 +952,8 @@ class NaderTest(unittest.TestCase):
                 mock.patch.object(robot, 'zie_blokje', zie), mock.patch.object(robot, 'toon_live', lambda beeld: None), \
                 mock.patch.object(robot, 'PANEEL', 'unused'), mock.patch.object(script, '_teken', lambda z, lijn: None), \
                 mock.patch.object(robot.P, 'NADEREN_BOCHT_MIN_S', 0), mock.patch.object(robot.P, 'NADEREN_WAAKHOND_S', watchdog), \
-                mock.patch.object(robot.P, 'PAUZE_NA_STOP', 0), mock.patch.object(robot.P, 'GYRO_WISSEL_PAUZE', 0):
+                mock.patch.object(robot.P, 'PAUZE_NA_STOP', 0), mock.patch.object(robot.P, 'GYRO_WISSEL_PAUZE', 0), \
+                mock.patch.object(robot.P, 'NADEREN_WANDEL_KWIJT_S', lost_after):
             return script._doorlopen('rood', time.time() + 30), sent
 
     def gaits(self, sent):
@@ -937,7 +962,7 @@ class NaderTest(unittest.TestCase):
 
     def test_walks_on_and_bends_until_the_stop_line(self):
         P = self.robot.P
-        result, sent = self.walk((0.6, 0.2), (0.9, 0.3), (0.7, 0.35), (0.62, 0.4), (0.2, 0.5), (0.6, 0.66))
+        result, sent = self.walk((0.6, 0.2), (0.9, 0.3), (0.7, 0.35), (0.62, 0.4), (0.2, 0.5), (0.2, 0.66), (0.2, 0.66))
         self.assertTrue(result)
         # 0.7 is between half the margin and the margin: keep bending; only at the end it stops.
         self.assertEqual(self.gaits(sent), [P.CMD_VOORUIT, P.CMD_BOCHT_RECHTS, P.CMD_VOORUIT, P.CMD_BOCHT_LINKS, P.CMD_STIL])
@@ -948,9 +973,21 @@ class NaderTest(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(self.gaits(sent), [P.CMD_VOORUIT, P.CMD_STIL])
 
+    def test_a_few_missed_pictures_do_not_stop_the_walk(self):
+        missed = [None] * (self.robot.P.DRAAI_KWIJT_BEELDEN + 2)
+        result, sent = self.walk((0.6, 0.2), *missed, (0.6, 0.9), (0.6, 0.9), lost_after=30)
+        self.assertTrue(result)
+        self.assertEqual(self.gaits(sent), [self.robot.P.CMD_VOORUIT, self.robot.P.CMD_STIL])
+
+    def test_the_arm_goes_back_to_the_search_angle_after_a_turn(self):
+        sent = []
+        with mock.patch.object(self.robot, '_vraag', self.fake_vraag(sent)), mock.patch.object(self.robot.time, 'sleep', lambda s: None):
+            self.script._na_draai()
+        self.assertTrue(any(c.startswith(f'i {self.robot.P.ARM} ') for c in sent), sent)
+
     def test_stands_still_when_no_picture_comes(self):
         P = self.robot.P
-        result, sent = self.walk((0.6, 0.2), (0.6, 0.3), (0.6, 0.9), watchdog=0.1, slow=0.4)
+        result, sent = self.walk((0.6, 0.2), (0.6, 0.3), (0.6, 0.9), (0.6, 0.9), watchdog=0.1, slow=0.4)
         self.assertTrue(result)
         self.assertEqual(self.gaits(sent), [P.CMD_VOORUIT, P.CMD_STIL, P.CMD_VOORUIT, P.CMD_STIL])
 
@@ -964,10 +1001,15 @@ class NaderTest(unittest.TestCase):
 
     def test_stops_early_when_the_brick_comes_down_fast(self):
         w = {'stop_lijn': 0.45, 'vooruitkijk': 2}
-        result, sent = self.walk((0.6, 0.0), (0.6, 0.15), (0.6, 0.6), w=w)   # 0.15 + 2 x 0.15 = 0.45
+        result, sent = self.walk((0.6, 0.0), (0.6, 0.16), (0.6, 0.32), w=w)   # 0.16 + 2 x 0.16 = 0.48, twice in a row
         self.assertTrue(result)
         self.assertEqual(self.gaits(sent), [self.robot.P.CMD_VOORUIT, self.robot.P.CMD_STIL])
-        self.assertTrue(self.walk((0.6, 0.0), (0.6, 0.1), (0.6, 0.2), (0.6, 0.5), w={**w, 'vooruitkijk': 0})[0])
+        self.assertTrue(self.walk((0.6, 0.0), (0.6, 0.1), (0.6, 0.2), (0.6, 0.5), (0.6, 0.5), w={**w, 'vooruitkijk': 0})[0])
+
+    def test_one_outlier_over_the_stop_line_does_not_stop(self):
+        result, _ = self.walk((0.6, 0.05), (0.6, 0.23), (0.6, 0.23), *[None] * self.robot.P.DRAAI_KWIJT_BEELDEN,
+                              w={'stop_lijn': 0.45, 'vooruitkijk': 2})   # one jump predicts 0.59, the next picture does not
+        self.assertIsNone(result)
 
     def test_gone_while_close_is_too_close_not_lost(self):
         P = self.robot.P
@@ -1016,14 +1058,16 @@ class NaderTest(unittest.TestCase):
     def test_backs_up_until_it_sees_a_brick_that_was_too_close(self):
         walked = []
         pictures = iter([self.zicht(False), self.zicht(True, y=0.55)])
+        heights = iter([0.2, 0.55, 0.7])   # in the search posture: below the stop line (0.65) he keeps taking small steps
         with mock.patch.object(self.script, '_doorlopen', lambda kleur, einde: walked.append(1) or 'dichtbij'), \
                 mock.patch.object(self.script, '_teken', lambda z, lijn: z.beeld), \
                 mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde, arm=False: True), \
                 mock.patch.object(self.script, '_kijk_zoek', lambda kleur: next(pictures)), \
                 mock.patch.object(self.script.draai_naar_blokje, 'draai_naar_blokje',
-                                  lambda kleur, kijk, bewogen: self.script._laatste.update(z=self.zicht(True, y=0.2)) or True):
+                                  lambda kleur, kijk, bewogen: self.script._laatste.update(z=self.zicht(True, y=next(heights))) or True):
             result, sent = self.run_nader_plain()
         self.assertTrue(result)
+        self.assertEqual(sent.count(self.robot.P.CMD_VOORUIT), 1)                    # one small step before the looking posture
         self.assertEqual(sent.count(self.robot.P.CMD_ACHTERUIT), 0)                  # shifting, never walking back
         self.assertEqual(self.poses(sent), [self.pose(-2), self.pose(-5)])           # FIJN_MAX x 1/4 (2.5 -> 2) and x 2/4, until it is seen again
         self.assertEqual(walked, [1])   # afterwards only small steps
@@ -1050,7 +1094,7 @@ class NaderTest(unittest.TestCase):
         with mock.patch.object(self.robot, '_vraag', self.fake_vraag([], {**self.W, 'pogingen': attempts})), \
                 mock.patch.object(script, 'naderen', lambda kleur, arm=False: calls.append('nader') or next(approached)), \
                 mock.patch.object(script.grijpen_naar_bakje, 'grijpen_naar_bakje',
-                                  lambda kleur: calls.append('grijp') or next(grabbed)), \
+                                  lambda kleur, al_open=False: calls.append('grijp') or next(grabbed)), \
                 mock.patch.object(script, '_weer_in_beeld', lambda kleur: calls.append('kijk')):
             return script.naderen_en_grijpen('rood', arm), calls
 
@@ -1060,9 +1104,9 @@ class NaderTest(unittest.TestCase):
         with mock.patch.object(self.robot, '_vraag', self.fake_vraag(sent, self.W)), \
                 mock.patch.object(self.script, 'naderen', lambda kleur, arm=False: True), \
                 mock.patch.object(self.script.grijpen_naar_bakje, 'grijpen_naar_bakje',
-                                  lambda kleur: sent.append('GRIJP') or True):
+                                  lambda kleur, al_open=False: sent.append(f'GRIJP al_open={al_open}') or True):
             self.assertTrue(self.script.naderen_en_grijpen('rood', arm=True))
-        self.assertEqual(sent, ['GRIJP', f'i {self.robot.P.NEK} 0'])   # joint 0 is only sent AFTER the grab
+        self.assertEqual(sent, ['GRIJP al_open=True', f'i {self.robot.P.NEK} 0'])   # joint 0 is only sent AFTER the grab
         self.assertEqual(self.script._nek['hoek'], 0)
 
     def test_approaches_and_grabs_until_it_is_in_the_bin(self):
@@ -1184,7 +1228,7 @@ class NaderTest(unittest.TestCase):
         self.script._laatste['eind'] = (3.0, -5.0)
         with mock.patch.object(self.robot, '_vraag', self.fake_vraag(sent, self.W)), \
                 mock.patch.object(self.script, 'naderen', lambda kleur, arm=False: self.robot.lichaam_schuiven(4) and True), \
-                mock.patch.object(self.script.grijpen_naar_bakje, 'grijpen_naar_bakje', lambda kleur: True):
+                mock.patch.object(self.script.grijpen_naar_bakje, 'grijpen_naar_bakje', lambda kleur, al_open=False: True):
             self.assertTrue(self.script.naderen_en_grijpen('rood', arm=True))
         with open(self.log, newline='', encoding='utf-8') as file:
             rows = list(csv.reader(file))
@@ -1773,7 +1817,7 @@ class GrijpBewegingTest(unittest.TestCase):
         for metingen, verwacht, einde in (([True, False, True, True], True, ['terug', 'rechtstaan True']),
                                           ([True, False, True, False], False, ['terug', 'rechtstaan False'])):
             volgorde, iterator = [], iter(metingen)
-            fases = {naam: mock.patch.object(self.robot, 'grijp_fase_' + naam, lambda w, naam=naam: volgorde.append(naam))
+            fases = {naam: mock.patch.object(self.robot, 'grijp_fase_' + naam, lambda w, naam=naam, **kw: volgorde.append(naam))
                      for naam in ('zakken', 'naar_voor', 'klauw_dicht', 'optillen', 'neer', 'terug')}
             patches = list(fases.values()) + [
                 mock.patch.object(self.robot, 'grijp_instellingen', lambda: {**grijpzone.DEFAULT, 'grijp_pogingen': 2}),
@@ -2274,10 +2318,10 @@ class GangTest(unittest.TestCase):
 
     def test_it_starts_with_the_legs_in_the_first_frame_and_then_the_gait(self):
         with mock.patch.object(self.robot.P, 'GANG_START_WACHT', 0):
-            self.assertEqual(self.robot.gang_start(), 'wkF')
-        eerste = skills.table()['wkF']['frames'][0]
+            self.assertEqual(self.robot.gang_start(), 'wkArmF')
+        eerste = skills.table()['wkArmF']['frames'][0]
         self.assertEqual(self.sent[0], '#pose ' + ' '.join(f'{j} {a}' for j, a in zip(range(8, 16), eerste)))
-        self.assertEqual(self.sent[1], f'#gang wkF {self.robot.P.GANG_HZ:g} {self.robot.P.GANG_FRAMES_PER_TIK}')
+        self.assertEqual(self.sent[1], f'#gang wkArmF {self.robot.P.GANG_HZ:g} {self.robot.P.GANG_FRAMES_PER_TIK}')
         self.assertEqual(len(self.sent), 2)
 
     def test_nothing_touches_the_arm_or_uses_the_firmware_gait(self):
