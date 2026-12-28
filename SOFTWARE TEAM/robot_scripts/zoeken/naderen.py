@@ -12,8 +12,9 @@ naderen(kleur), in de zoekhouding met de klauw DICHT, in de dichte zone met de k
        bij met CMD_BOCHT_LINKS/RECHTS zonder te stoppen. Hij stopt voorspellend: als y + (zakken per beeld x
        STOP_VOORUITKIJK) STOP_LIJN_BEELDEN (2) beelden na elkaar de STOP_LIJN (oranje) haalt: verder bij 3. Was het blokje in de
        kijkhouding niet te zien, dan gaat hij pas weer daarheen als y in de zoekhouding de STOP_LIJN echt haalt; tot dan kleine stapjes.
-       Verdwijnt het terwijl het al onder NADEREN_DICHTBIJ_Y lag, dan is het te dichtbij: meteen stoppen, stapjes
-       ACHTERUIT_STAP_S tot hij het weer ziet (hooguit NADEREN_ACHTERUIT_MAX), dan alleen nog kleine stapjes.
+       Verdwijnt het terwijl het al onder NADEREN_DICHTBIJ_Y lag, dan is het te dichtbij: meteen stoppen en verder bij 3
+       (naar beneden kijken), ook als het de STOP_LIJN niet haalde. Ziet hij het daar niet, dan kijkt hij in de zoekhouding en schuift
+       het lichaam naar achter (hooguit NADEREN_ACHTERUIT_MAX stappen), dan alleen nog kleine stapjes.
        Komt er NADEREN_WAAKHOND_S s geen beeld, dan staat hij stil.
     "stapjes":    2. VOORUIT_STAP_S vooruit, stilstaan, arm terug op de zoekhoek, nieuw beeld, en opnieuw vanaf 1, tot het
        blokje in de dichte zone ligt.
@@ -33,7 +34,8 @@ naderen(kleur), in de zoekhouding met de klauw DICHT, in de dichte zone met de k
          In de fijne zone, of als het te dichtbij ligt, wandelt hij NIET meer: het lichaam schuift (de schouders van voor- en achterpoten
          gelijk, de voeten blijven staan): FIJN_GRADEN_PER_PIXEL x afwijking, binnen +-FIJN_MAX graden. Die verschuiving blijft staan tijdens
          het grijpen en telt op bij GRIJP_NAAR_VOOR. Welke kant + het lichaam opschuift leert hij zelf (FIJN_RICHTING, bewaard in parameters.py).
-         Is de grens FIJN_MAX bereikt en ligt het blokje nog niet goed: False met een melding (verder weg leggen of FIJN_MAX hoger).
+         Is de grens FIJN_MAX bereikt en ligt het blokje nog TE VER: verschuiving terug op 0 en een heel klein stapje vooruit
+         (VOORUIT_STAP_MIN_S). Ligt het op de grens nog TE DICHTBIJ: False met een melding (verder weg leggen of FIJN_MAX hoger).
        Ziet hij het blokje in de kijkhouding niet, dan kijkt hij eerst in de zoekhouding: nog voor hem = klein stapje vooruit;
        ook daar niet en het was net dichtbij = het lichaam naar achter verschuiven (niet wandelen).
   Kwijt (na DRAAI_KWIJT_BEELDEN beelden), hooguit NADEREN_ZOEKDRAAIEN keer: naar de kant waar het blokje het LAATST lag draaien;
@@ -602,9 +604,17 @@ def _laatste_stuk(kleur, einde, arm=False):
             nieuw = _schuif_grens(doel, w)
             wat = "te dichtbij" if dy > 0 else "te ver"
             if nieuw == robot.LICHAAM_SCHUIF:
+                if abs(doel) > w["fijn_max"] and dy < 0:   # schuiven is niet genoeg: toch een heel klein stapje
+                    print(f"{tekst}: te ver en de verschuiving staat op de grens (+-{w['fijn_max']} graden): verschuiving terug op 0 en "
+                          f"{w['stap_min']:.2f} s vooruit.", flush=True)
+                    _schuif(0)
+                    robot.vooruit(w["stap_min"])
+                    vorige = "vooruit"
+                    _kijkhouding()
+                    continue
                 if abs(doel) > w["fijn_max"]:
                     print(f"{tekst}: {wat}, maar de verschuiving staat al op de grens (+-{w['fijn_max']} graden): geef op. "
-                          f"Leg het blokje {'verder weg' if dy > 0 else 'dichterbij'} of zet FIJN_MAX hoger.", flush=True)
+                          f"Leg het blokje verder weg of zet FIJN_MAX hoger.", flush=True)
                     return False
                 nieuw += -w["fijn_richting"] if dy > 0 else w["fijn_richting"]   # minstens 1 graad de goede kant op
             print(f"{tekst}: {wat}, het lichaam schuift van {robot.LICHAAM_SCHUIF:+d} naar {nieuw:+d} graden "
@@ -648,6 +658,7 @@ def naderen(kleur, arm=False):
         w = robot.naderen_instellingen()
         # Na "te dichtbij" of "nog niet gezien in de kijkhouding" niet meer doorlopen: alleen nog kleine stapjes.
         doorlopend = w["manier"] == "doorlopend"
+        dichtbij = False   # True = tijdens het wandelen onder de camera uit beeld: meteen naar beneden kijken
         robot.toon_live(_teken(z, w["stop_lijn"]) if doorlopend else grijpen.teken_doelvak(z, False))
         waar = f"Afstand: zone {z.afstand}, hoogte in beeld y = {z.midden[1]:.2f}"
         if doorlopend and not kleine_stapjes and z.midden[1] < w["stop_lijn"]:
@@ -655,18 +666,15 @@ def naderen(kleur, arm=False):
             gekomen = _doorlopen(kleur, einde)
             if gekomen is False:
                 break
-            if gekomen is not True:
+            if gekomen is None:
                 _zoek_arm()   # kbalance zette de arm op 0: terug op de zoekhoek voor hij verder kijkt (aan de STOP_LIJN gaat hij naar beneden)
             _bewogen()
-            if gekomen == "dichtbij":
-                kleine_stapjes = True
-                opnieuw_zoeken = not _achteruit_tot_zichtbaar(kleur)
-                continue
+            dichtbij = gekomen == "dichtbij"
             if gekomen is None:
                 opnieuw_zoeken = True
                 continue
         # Na een mislukte blik in de kijkhouding pas weer daarheen als het blokje de STOP_LIJN echt haalt; tot dan kleine stapjes.
-        if doorlopend and (not kleine_stapjes or z.midden[1] >= w["stop_lijn"]) or not doorlopend and z.afstand == "dicht":
+        if dichtbij or doorlopend and (not kleine_stapjes or z.midden[1] >= w["stop_lijn"]) or not doorlopend and z.afstand == "dicht":
             print("Kijkhouding en kleine stapjes.", flush=True)
             uitkomst = _laatste_stuk(kleur, einde, arm)
             if uitkomst == "kwijt":

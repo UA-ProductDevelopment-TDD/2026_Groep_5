@@ -180,7 +180,7 @@ DRAAI_STAP_S = 0.2   # tabblad Python scripts > Draaien > Opslaan
 DRAAI_MAX_POGINGEN = 12   # tabblad Python scripts > Draaien > Opslaan
 DRAAI_KWIJT_BEELDEN = 3     # (V) zoveel beelden na elkaar niets gezien = kwijt
 # zoeken/zoek_ronde.py:
-ZOEKRONDE_DRAAI_S = 0.8     # (V) s draaien per stukje als hij niets ziet
+ZOEKRONDE_DRAAI_S = 0.4     # (V) s draaien per stukje als hij niets ziet
 ZOEKRONDE_MAX_S = 600       # (V) s, daarna stopt de zoekronde
 
 # ============================================================ NADEREN
@@ -340,7 +340,7 @@ GRIJP_WANDEL_TIJD = 0.6     # (M) s wandelen: verder = groter, minder = kleiner
 ARM_RUST = -25              # (M)zoekstand = camerahoek
 ARM_ACHTER = 180   # tabblad Camera > Grijpbeweging > Opslaan
 # grijpen/naar_bakje.py: elke zwaai (arm omhoog, arm terug) is 1 q-commando van de firmware met zachte start en stop; ZWAAI_DUUR s per zwaai, de rest rekent de code zelf uit.
-ZWAAI_DUUR = 0.7   # tabblad Camera > Grijpbeweging > Opslaan
+ZWAAI_DUUR = 3.0   # tabblad Camera > Grijpbeweging > Opslaan
 KLAUW_LOS = 40   # tabblad Camera > Grijpbeweging > Opslaan
 PAUZE_BOVEN_BAKJE = 1.0   # tabblad Camera > Grijpbeweging > Opslaan
 KLAAR_NAZET = 0.15          # (V) s na de bevestiging dat de Bittle het laatste commando heeft, voor de servo's (robot.wacht_klaar)
