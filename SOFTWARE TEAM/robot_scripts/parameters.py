@@ -215,13 +215,13 @@ ARM_DRAAI_RICHTING = -1   # tabblad Python scripts > Naderen > Opslaan
 ARM_DRAAI_RICHTING_MARGE = 0.02   # (V) fractie van de beeldbreedte: wordt het blokje na een armstap zoveel VERDER van het doelvak, dan draait de richting om
 ARM_SCAN_HOEK = 15   # (V) graden: ziet hij het blokje dichtbij niet, dan kijkt hij met de arm op -HOEK, +HOEK en 0 voor het lichaam draait
 # Het laatste stuk van naderen.py (dichte zone), afwijkingen in pixels van het beeld (320 x 240):
-FIJN_ZONE_Y = 0.25   # tabblad Python scripts > Naderen > Opslaan
+FIJN_ZONE_Y = 0.4   # tabblad Python scripts > Naderen > Opslaan
 FIJN_GRADEN_PER_PIXEL = 0.1   # tabblad Python scripts > Naderen > Opslaan
 FIJN_MAX = 10   # tabblad Python scripts > Naderen > Opslaan
 FIJN_RICHTING = 1   # tabblad Python scripts > Naderen > Opslaan
 FIJN_RICHTING_MARGE_PX = 4   # (V) wordt het blokje na een lichaamsverschuiving zoveel pixels VERDER van het doelvak (in y), dan draait FIJN_RICHTING om
 DOELVAK_TOL_X = 10   # tabblad Python scripts > Naderen > Opslaan
-DOELVAK_TOL_Y = 10   # tabblad Python scripts > Naderen > Opslaan
+DOELVAK_TOL_Y = 25   # tabblad Python scripts > Naderen > Opslaan
 NADEREN_GOED_BEELDEN = 2   # (V) zoveel metingen na elkaar binnen DOELVAK_TOL_X en DOELVAK_TOL_Y = "ligt goed"
 NADEREN_MEDIAAN_BEELDEN = 3   # (V) een meting in de dichte zone = de mediaan van zoveel beelden (zwaartepunt van de gekleurde pixels)
 # grijpen/blokje_volgen.py:
