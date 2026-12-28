@@ -16,7 +16,7 @@ Doel van het project: zie `SOFTWARE TEAM/docs/doel.md`.
 - Nooit bestanden verwijderen; oude scripts gaan naar `archive/v1/`.
 
 ## Git
-- Werk op de huidige branch; nieuwe branches maken we vanaf `control-panel`, nooit op `main` werken.
+- Werk op de huidige branch; nieuwe branches maken we vanaf `main`, nooit rechtstreeks op `main` werken.
 - Niet pushen, dat doen we zelf.
 
 ## Werkwijze

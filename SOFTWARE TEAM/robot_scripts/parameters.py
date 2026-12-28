@@ -179,11 +179,14 @@ KIJK_TIJDENS_WANDELEN = True  # (A) stoppen zodra hij onderweg iets ziet
 DRAAI_STAP_S = 0.2   # tabblad Python scripts > Draaien > Opslaan
 DRAAI_MAX_POGINGEN = 12   # tabblad Python scripts > Draaien > Opslaan
 DRAAI_KWIJT_BEELDEN = 3     # (V) zoveel beelden na elkaar niets gezien = kwijt
+# zoeken/zoek_ronde.py:
+ZOEKRONDE_DRAAI_S = 0.8     # (V) s draaien per stukje als hij niets ziet
+ZOEKRONDE_MAX_S = 600       # (V) s, daarna stopt de zoekronde
 
 # ============================================================ NADEREN
 # zoeken/naderen.py. Schuifjes: tabblad Python scripts > zoeken/naderen.py.
 VOORUIT_STAP_S = 0.3   # tabblad Python scripts > Naderen > Opslaan
-VOORUIT_STAP_KLEIN_S = 0.14   # tabblad Python scripts > Naderen > Opslaan
+VOORUIT_STAP_KLEIN_S = 0.07   # tabblad Python scripts > Naderen > Opslaan
 NADEREN_MAX_SECONDEN = 150   # tabblad Python scripts > Naderen > Opslaan
 ACHTERUIT_STAP_S = 0.2   # tabblad Python scripts > Naderen > Opslaan
 NA_BEWEGING_WACHT = 0.15   # tabblad Python scripts > Naderen > Opslaan
@@ -195,7 +198,7 @@ NADEREN_ZELFDE_PIXELS = 8   # (V) 2 beelden komen overeen als het middelpunt van
 NADEREN_BEELDEN_MAX = 6   # (V) zoveel beelden proberen om er 2 gelijke na elkaar te krijgen, dan opnieuw (nog niet bewegen)
 # Doorlopend wandelen (NADEREN_MANIER = "doorlopend"): wandelen en bijsturen zonder te stoppen tot het blokje voorbij STOP_LIJN komt.
 NADEREN_MANIER = 'doorlopend'   # tabblad Python scripts > Naderen > Opslaan
-STOP_LIJN = 0.6   # tabblad Python scripts > Naderen > Opslaan
+STOP_LIJN = 0.65   # tabblad Python scripts > Naderen > Opslaan
 STOP_VOORUITKIJK = 2.0   # tabblad Python scripts > Naderen > Opslaan
 STOP_LIJN_BEELDEN = 2   # (V) zoveel beelden na elkaar moet het (straks) voorbij STOP_LIJN zijn: niet stoppen op 1 uitschieter
 DRAAI_PIXELS_PER_S = 850   # (M) zoveel pixels schuift het blokje in beeld per seconde draaien (gemeten 2026-12-26, dichte zone)
@@ -215,7 +218,7 @@ ARM_DRAAI_RICHTING = -1   # tabblad Python scripts > Naderen > Opslaan
 ARM_DRAAI_RICHTING_MARGE = 0.02   # (V) fractie van de beeldbreedte: wordt het blokje na een armstap zoveel VERDER van het doelvak, dan draait de richting om
 ARM_SCAN_HOEK = 15   # (V) graden: ziet hij het blokje dichtbij niet, dan kijkt hij met de arm op -HOEK, +HOEK en 0 voor het lichaam draait
 # Het laatste stuk van naderen.py (dichte zone), afwijkingen in pixels van het beeld (320 x 240):
-FIJN_ZONE_Y = 0.4   # tabblad Python scripts > Naderen > Opslaan
+FIJN_ZONE_Y = 0.15   # tabblad Python scripts > Naderen > Opslaan
 FIJN_GRADEN_PER_PIXEL = 0.1   # tabblad Python scripts > Naderen > Opslaan
 FIJN_MAX = 10   # tabblad Python scripts > Naderen > Opslaan
 FIJN_RICHTING = 1   # tabblad Python scripts > Naderen > Opslaan
