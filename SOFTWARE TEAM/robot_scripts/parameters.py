@@ -399,9 +399,45 @@ LEGEN_STAPPEN = 1           # (M) in hoeveel commando's hij gaat zitten. 1 = all
 RIJ_ONDER_STROOK = 0.10     # (V) zo ver onder de stapelstrook wandelt hij zijwaarts naar zijn plek
 OPRUIM_MAX_TIJD = 15 * 60   # (V) s, veiligheid: daarna stopt opruimen.py hoe dan ook
 
+# ============================================================ APRILTAGS (zoeken/naar_dropzone.py, zoeken/tags_printen.py)
+TAGS_AAN = True             # (V) False = niet naar de dropzone wandelen
+DROPZONE_TAG = {"blauw": 1, "rood": 2, "groen": 3, "geel": 4}   # (V) kleur -> nummer van de tag achter die dropzone
+TAG_VOLGORDE = [1, 2, 3, 4, 5, 6, 7]   # (V) alle tags rond de mat, met de klok mee van bovenaf gezien (1-4 dropzones, 5-7 randen). Alleen deze nummers tellen
+TAG_GROOTTE_CM = 10.0       # (V) zijde van het zwarte vierkant
+TAG_RAND_CM = 2.0           # (V) witte rand rondom (zonder witte rand ziet hij de tag niet)
+TAG_BOVEN_CAMERA_CM = 6.0   # (M) zoveel hoger dan de camera hangt het midden van de tag. Op gelijke hoogte bedekt de klauw (onderste 36% van het beeld) de tag als hij er vlakbij en recht voor staat. Alleen de simulatie (dev-tools/sim_dropzone.py) rekent ermee: op de mat hang je ze zo op
+# Kijken
+TAG_ARMHOEK = 35            # (M) arm (joint 1) om naar de tags te kijken: hoger dan ZOEK_ARMHOEK, want de tags staan rechtop. SCHATTING, meten met test a
+TAG_FRAMESIZE = 10          # (V) camera tijdens het tagzoeken: 10 = VGA 640x480. Daarna gaat hij terug naar CAMERA_INSTELLINGEN["framesize"]
+TAG_BEELD_BREEDTE = 640     # (A) breedte in pixels van dat beeld; TAG_K en TAG_STOP_BREEDTE_PX rekenen hiermee
+TAG_BEELD_BREEDTE_GEWOON = 320   # (A) breedte van het gewone beeld (framesize 6)
+TAG_CAMERA_WACHT_S = 5.0    # (V) s wachten tot de camera van resolutie veranderd is
+TAG_WACHT_S = 0.5           # (V) s stilstaan na een beweging voor hij kijkt
+# Beslissen
+TAG_MIDDEN_X = 0.5          # (V) waar de tag in beeld staat als ze recht voor hem is (0 = links, 1 = rechts)
+TAG_MIDDEN_MARGE = 0.10     # (V) zoveel mag ze ernaast staan
+TAG_K = None                # (M) breedte in px x afstand in cm (test a). None = afstand niet tonen
+TAG_STOP_CM = 25            # (V) gewenste afstand camera - tag bij het stoppen; test a rekent hiermee TAG_STOP_BREEDTE_PX uit
+TAG_STOP_BREEDTE_PX = 160   # (M) zo breed is de tag als hij moet stoppen. SCHATTING, meten met test a
+TAG_GOED_BEELDEN = 3        # (A) zoveel metingen na elkaar breed genoeg = aangekomen
+TAG_KWIJT_BEELDEN = 3       # (V) zoveel beelden zonder de juiste tag voor hij weer gaat zoeken
+# Bewegen
+TAG_ZOEK_STAP_S = 0.4       # (M) s draaien per zoekstapje
+TAG_DRAAI_STAP_S = 0.2      # (M) s draaien om de tag in het midden te krijgen
+TAG_VOORUIT_S = 0.8         # (M) s vooruit per stap
+TAG_VOORUIT_KLEIN_S = 0.3   # (M) s vooruit per stap als hij er bijna is
+TAG_DICHTBIJ_DEEL = 0.6     # (V) vanaf dit deel van TAG_STOP_BREEDTE_PX neemt hij kleine stappen
+TAG_RONDE_S = 16.0          # (M) s draaien zonder de juiste tag = een volledige ronde: stoppen (360 graden / 27 graden per s = 13,3 s, plus marge)
+TAG_MAX_S = 180             # (V) s, daarna stopt hij hoe dan ook
+TAG_KEER_S = 6.7            # (M) s draaien voor een halve draai voor het lossen (180 / 27). Meten met test o
+# Testen
+TAG_DROOG_PAUZE = 0.5       # (V) s tussen twee beslissingen in de droogtest
+TAG_TEST_BEELDEN = 10       # (V) beelden per meting in test a
+
 # ============================================================ BESTANDEN
 import os as _os
 MAP = _os.path.dirname(_os.path.abspath(__file__))
+TAG_PDF = _os.path.join(MAP, "tags", "apriltags.pdf")   # zoeken/tags_printen.py
 KALIBRATIE_BESTAND = _os.path.join(MAP, "kalibratie.json")
 LOGBOEK = _os.path.join(MAP, "logboek.txt")
 GRIJP_POSE_BESTAND = _os.path.join(MAP, "grijp_pose.json")   # kameel-houding uit grijp_afstellen.py
