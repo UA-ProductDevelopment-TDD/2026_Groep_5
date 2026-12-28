@@ -417,18 +417,27 @@ TAG_WACHT_S = 0.5           # (V) s stilstaan na een beweging voor hij kijkt
 TAG_MIDDEN_X = 0.5          # (V) waar de tag in beeld staat als ze recht voor hem is (0 = links, 1 = rechts)
 TAG_MIDDEN_MARGE = 0.10     # (V) zoveel mag ze ernaast staan
 TAG_K = None                # (M) breedte in px x afstand in cm (test a). None = afstand niet tonen
-TAG_STOP_CM = 25            # (V) gewenste afstand camera - tag bij het stoppen; test a rekent hiermee TAG_STOP_BREEDTE_PX uit
-TAG_STOP_BREEDTE_PX = 160   # (M) zo breed is de tag als hij moet stoppen. SCHATTING, meten met test a
+TAG_STOP_CM = 30            # (V) niet dichter: dan valt de bovenkant van de tag uit beeld. Gewenste afstand camera - tag bij het stoppen; test a rekent hiermee TAG_STOP_BREEDTE_PX uit
+# (M) zo breed (pixels) is de tag als hij moet stoppen. SCHATTING, meten met test a. Het schuifje van naar_dropzone.py bewaart de volgende regel zelf:
+TAG_STOP_BREEDTE_PX = 160   # tabblad Python scripts > naar_dropzone.py > schuifje
 TAG_GOED_BEELDEN = 3        # (A) zoveel metingen na elkaar breed genoeg = aangekomen
 TAG_KWIJT_BEELDEN = 3       # (V) zoveel beelden zonder de juiste tag voor hij weer gaat zoeken
+# Randtags: komt zo'n tag te groot in beeld terwijl hij niet het doel is, dan draait hij weg
+RANDTAGS_AAN = True         # (V) False = randtags wijzen alleen de richting aan
+RANDTAGS = [5, 6, 7]        # (V) de tags aan de randen zonder dropzone
+RANDTAG_BREEDTE_PX = 160    # (M) vanaf deze breedte is de rand te dichtbij. SCHATTING, meten met test a
+RANDTAG_DRAAI_S = 0.8       # (M) s wegdraaien per keer
 # Bewegen
 TAG_ZOEK_STAP_S = 0.4       # (M) s draaien per zoekstapje
 TAG_DRAAI_STAP_S = 0.2      # (M) s draaien om de tag in het midden te krijgen
 TAG_VOORUIT_S = 0.8         # (M) s vooruit per stap
 TAG_VOORUIT_KLEIN_S = 0.3   # (M) s vooruit per stap als hij er bijna is
+TAG_VOORUIT_MIN_S = 0.1     # (M) s vooruit voor de laatste stapjes: een grotere stap brengt hem zo dichtbij dat de tag uit beeld valt
 TAG_DICHTBIJ_DEEL = 0.6     # (V) vanaf dit deel van TAG_STOP_BREEDTE_PX neemt hij kleine stappen
+TAG_BIJNA_DEEL = 0.9        # (V) vanaf dit deel de laatste stapjes
 TAG_RONDE_S = 16.0          # (M) s draaien zonder de juiste tag = een volledige ronde: stoppen (360 graden / 27 graden per s = 13,3 s, plus marge)
 TAG_MAX_S = 180             # (V) s, daarna stopt hij hoe dan ook
+TAG_LOSSEN_OMDRAAIEN = True # (V) voor het lossen een halve draai maken: legen() laat de blokjes ACHTER hem vallen. False = alleen legen()
 TAG_KEER_S = 6.7            # (M) s draaien voor een halve draai voor het lossen (180 / 27). Meten met test o
 # Testen
 TAG_DROOG_PAUZE = 0.5       # (V) s tussen twee beslissingen in de droogtest

@@ -21,12 +21,18 @@ Stoppen kan altijd met **Stop**. Koppel daarna de camera opnieuw: het beeld kan 
 
 | Stap | Typ | Wat je doet | Geslaagd als | Parameter die je dan aanpast |
 |---|---|---|---|---|
-| a. Camera stil | `a` | Tag recht voor de camera op 20, 50 en 100 cm. Typ telkens nummer en afstand. | minstens 9 op 10 gezien per afstand, en op 25 cm is de hele tag te zien boven de klauw | `TAG_ARMHOEK` (tag te hoog of te laag in beeld), hoogte van de tag. Vul `TAG_K` en `TAG_STOP_BREEDTE_PX` in die het script print |
+| a. Camera stil | `a` | Tag recht voor de camera op 30, 50 en 100 cm. Typ telkens nummer en afstand. | minstens 9 op 10 gezien per afstand, en op 30 cm is de hele tag te zien boven de klauw | `TAG_ARMHOEK` (tag te hoog of te laag in beeld), hoogte van de tag. Vul `TAG_K` en `TAG_STOP_BREEDTE_PX` in die het script print |
 | b. Droogtest | `b` | Hij beweegt niet. Draai en verschuif de robot met de hand. | hij zegt links, rechts, vooruit of aangekomen zoals jij zou doen | `TAG_VOLGORDE`, `DROPZONE_TAG`, `TAG_MIDDEN_MARGE` |
 | c. Naar 1 tag | `c` | Eén tag op 1 m, robot ernaartoe gericht. 10 keer. | minstens 8 op 10 goed | draait te ver: `TAG_DRAAI_STAP_S` lager. Botst: `TAG_STOP_BREEDTE_PX` of `TAG_VOORUIT_KLEIN_S` lager |
 | d. Alle tags | `c` | Alle 7 tags, robot in het midden, telkens andere richting en kleur. | minstens 8 op 10 bij de juiste tag | slaat tags over: `TAG_ZOEK_STAP_S` lager. Stopt voor hij rond is: `TAG_RONDE_S` hoger |
+| r. Rand | `c` | Zet hem dicht bij randtag 5, neus ernaartoe, en kies kleur rood. | hij zet geen stap vooruit en draait weg van de rand | reageert te laat of te vroeg: `RANDTAG_BREEDTE_PX`. Uitzetten: `RANDTAGS_AAN = False` |
 | o. Omdraaien | `o` | Zet hem op een lijn en meet hoeveel graden hij draait. | ongeveer 180° | `TAG_KEER_S` (het script rekent de waarde uit) |
+| g. Ga naar tag en los | `ga naar tag 2` | Blokjes in het bakje, robot op 1 m. Hij vertrekt meteen. | hij stopt voor tag 2, draait om, lost 1 keer en blijft staan; de blokjes liggen in de dropzone | te ver of te dicht: het schuifje. Scheef omgedraaid: `TAG_KEER_S` (stap o) |
 | e. Volledige cyclus | `e` | Blokjes leggen, laten grijpen, wegbrengen en lossen. Jij zegt wanneer een kleur op is. | blokjes liggen in de juiste dropzone | zie hierboven; lossen zelf: tabblad Camera > legen |
+
+**Het schuifje** staat in tabblad Python scripts boven de uitleg als je `naar_dropzone.py` kiest. Lager = hij stopt verder van de tag, hoger =
+dichterbij. Ernaast staat hoe breed de tag nu is. Je mag schuiven terwijl hij rijdt; bij het loslaten wordt de waarde bewaard. Het gaat
+niet hoger dan 200: dichterbij valt de bovenkant van de tag uit beeld (in de simulatie).
 
 Droogtest in een terminal, met het paneel open en de camera verbonden, vanuit `robot_scripts/zoeken`:
 
@@ -42,12 +48,20 @@ Losse tests, vanuit `SOFTWARE TEAM/control_panel/app`:
 ..\.venv\Scripts\python.exe -m unittest tests.test_naar_dropzone -v
 ```
 
-Simulatie: start het control panel, open het tabblad Simulation, en voer dit uit vanuit `SOFTWARE TEAM/control_panel`.
+Alle situaties 20 keer, zonder scherm (ongeveer 1 minuut), vanuit `SOFTWARE TEAM/control_panel`:
+
+```powershell
+.venv\Scripts\python.exe dev-tools\sim_tags.py
+```
+
+Simulatie in het paneel: start het control panel, open het tabblad Simulation, en voer dit uit vanuit `SOFTWARE TEAM/control_panel`.
 Ververs de pagina als de tags er hangen. Druk intussen niet op Connect in de tabbladen Robot of Camera.
 
 ```powershell
-.venv\Scripts\python.exe dev-tools\sim_dropzone.py rood
+.venv\Scripts\python.exe dev-tools\sim_dropzone.py --unload rood
 ```
+
+Zonder `--unload` stopt hij voor de tag en lost hij niet.
 
 De simulatie test de beslissingen, de commando's en het paneel. Ze test **niet** hoe snel de echte robot wandelt en hoe goed de echte camera
 ziet: de snelheid (16,8 cm/s en 27°/s), de beeldhoek (60°) en de plaats van de camera zijn aannames.

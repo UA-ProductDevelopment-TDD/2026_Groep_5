@@ -23,6 +23,8 @@ wandelt ernaartoe en stopt ervoor. Hij let daarbij niet op kleuren, dus blokjes 
 
 * `zoeken/tags_printen.py` maakt de tags als PDF, `zoeken/naar_dropzone.py` rijdt ernaartoe (beide in `robot_scripts`).
 * Alle instellingen staan in `parameters.py` bij APRILTAGS. `TAGS_AAN = False` zet het uit.
+* Apart testen: Run `naar_dropzone.py` in het paneel en typ `ga naar tag 2`. Hij wandelt ernaartoe, stopt, draait om en lost 1 keer (`legen()`).
+* Met het schuifje boven de uitleg kies je hoe breed (pixels) de tag moet zijn om te stoppen. Dichtbij een randtag (5, 6, 7) draait hij weg.
 * Voor de hoofdlus: `naar_dropzone_en_lossen("rood")` geeft `True` als het gelukt is.
 * Testen, met en zonder robot: [testplan](SOFTWARE%20TEAM/docs/testplan_apriltags.md). Op de echte robot is dit nog niet getest.
 

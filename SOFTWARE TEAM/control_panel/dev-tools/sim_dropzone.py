@@ -7,7 +7,8 @@ The panel, the script and robot.py are the real ones. This file only plays the t
     1. start "Start control panel.cmd" and open the tab Simulation (or http://127.0.0.1:8765) to watch.
        Do NOT press Connect in the tabs Robot or Camera meanwhile: they would take over.
     2. in the folder control_panel:  .venv\\Scripts\\python.exe dev-tools\\sim_dropzone.py rood
-       (no colour = all four; --speed 0.8 = a robot that is 20% slower than assumed; --port = another server)
+       (--unload = "ga naar tag N": walk there and empty the tray with the real legen();
+       no colour = all four; --speed 0.8 = a robot that is 20% slower than assumed; --port = another server)
 
 NOT REAL, so this checks the logic and the commands, not how the real robot walks or how well the real camera sees:
   - the legs play Petoi's gaits, but the robot is moved at a fixed speed (WALK, TURN). With physics on it hardly gets anywhere in this
@@ -34,6 +35,7 @@ options = argparse.ArgumentParser()
 options.add_argument('colours', nargs='*', default=list(P.DROPZONE_TAG))
 options.add_argument('--port', type=int, default=8765)
 options.add_argument('--speed', type=float, default=1.0)
+options.add_argument('--unload', action='store_true', help='also turn around and empty the tray there')
 options.add_argument('--start', type=float, default=0, help='direction he starts in, degrees')
 options = options.parse_args()
 PANEL = f'http://127.0.0.1:{options.port}'
@@ -278,7 +280,32 @@ def main():
                 continue
             asked, colour = question, runs[len(results)][0] if len(results) < len(runs) else None
             if question.startswith('a = '):
-                answer('c')
+                if options.unload:
+                    tab.put(0, -0.08, runs[0][1])
+                    tab.log.clear()
+                    begin = time.time()
+                answer('g' if options.unload else 'c')
+            elif question.startswith('Naar welke tag'):
+                tab.put(0, -0.08, runs[len(results)][1])
+                tab.log.clear()
+                begin = time.time()
+                answer(str(P.DROPZONE_TAG[colour]))
+            elif options.unload and len(results) < len(runs):       # "Nog een keer?": this drive is over
+                x, y, heading, _ = where()
+                tx, ty, _ = PLACES[P.DROPZONE_TAG[colour]]
+                back = abs((math.degrees(math.atan2(ty - y, tx - x)) - heading) % 360 - 180)   # 0 = his back is straight to the tag
+                sits, walks = tab.log.count('ksit'), [i for i, c in enumerate(tab.log) if c == P.CMD_VOORUIT]
+                shakes = sum(c.startswith('#pose') for c in tab.log)
+                ok = sits == 1 and shakes and tab.log.index('ksit') > max(walks) and back < 40 and math.dist((x, y), (tx, ty)) < 0.6 \
+                    and P.CMD_STIL in tab.log[-3:]
+                results.append(f"{colour:6} start {runs[len(results)][1]:3.0f} deg: {'GOOD' if ok else 'WRONG'}  emptied {sits} time(s) ({shakes} shake commands), "
+                               f"robot {math.dist((x, y), (tx, ty)) * 100:.0f} cm from tag {P.DROPZONE_TAG[colour]}, its back {back:.0f} deg off, "
+                               f"{time.time() - begin:.0f} s, last commands {tab.log[-3:]}")
+                good += ok
+                print('  ==', results[-1])
+                answer('j' if len(results) < len(runs) else 'n')
+                if len(results) == len(runs):
+                    break
             elif question.startswith('Welke kleur'):
                 answer(colour)
             elif question.startswith('Zet hem klaar'):

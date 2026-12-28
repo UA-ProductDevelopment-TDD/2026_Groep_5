@@ -14,11 +14,14 @@ for folder in (SCRIPTS, SCRIPTS / 'zoeken'):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
+sys.path.append(str(Path(__file__).resolve().parents[2] / 'dev-tools'))
+
 import cv2
 import numpy as np
 
 import naar_dropzone as nd
 import parameters as P
+import sim_tags
 import tags_printen
 
 
@@ -73,12 +76,40 @@ class DecisionTest(unittest.TestCase):
 
     def test_another_tag_is_never_the_goal(self):
         for number in (1, 2, 3, 5, 6, 7):
-            self.assertEqual(self.action([tag(number, width=600)], 4)[0], 'TAG_ZOEKEN')
+            state, action = self.action([tag(number, width=600)], 4)
+            self.assertEqual(state, 'RAND' if number in P.RANDTAGS else 'TAG_ZOEKEN')
+            self.assertIn(action, ('links', 'rechts'))   # never towards it, never arrived
 
     def test_steps_get_small_close_by(self):
         far, _ = nd.beslis([tag(4, width=50)], 4)
         near, _ = nd.beslis([tag(4, width=P.TAG_STOP_BREEDTE_PX * 0.8)], 4)
+        last, _ = nd.beslis([tag(4, width=P.TAG_STOP_BREEDTE_PX * 0.95)], 4)
         self.assertGreater(far.seconden, near.seconden)
+        self.assertGreater(near.seconden, last.seconden)
+
+    def test_the_slider_value_decides(self):
+        near = [tag(4, width=120)]
+        self.assertEqual(nd.beslis(near, 4, stop_px=100)[0].actie, 'meten')
+        self.assertEqual(nd.beslis(near, 4, stop_px=160)[0].actie, 'vooruit')
+
+    def test_turns_away_from_an_edge_that_is_close(self):
+        big = P.RANDTAG_BREEDTE_PX
+        self.assertEqual(self.action([tag(5, 0.3, big)], 4), ('RAND', 'rechts'))
+        self.assertEqual(self.action([tag(5, 0.7, big)], 4), ('RAND', 'links'))
+        self.assertEqual(self.action([tag(5, 0.7, big), tag(4, 0.5, 60)], 4), ('RAND', 'links'))   # not forward, although 4 is in the middle
+        self.assertEqual(self.action([tag(5, 0.7, big - 1)], 4), ('TAG_ZOEKEN', 'links'))
+        self.assertEqual(self.action([tag(5, 0.5, big - 20)], 5), ('NADEREN', 'vooruit'))          # now it is the goal
+        self.assertEqual(self.action([tag(3, 0.7, 300)], 4)[0], 'TAG_ZOEKEN')                      # a dropzone is not an edge
+        with mock.patch.object(P, 'RANDTAGS_AAN', False):
+            self.assertEqual(self.action([tag(5, 0.7, big)], 4), ('TAG_ZOEKEN', 'links'))
+
+    def test_keeps_turning_the_same_way_from_an_edge(self):
+        decision, memory = nd.beslis([tag(6, 0.3, 200)], 1)
+        self.assertEqual(decision.actie, 'rechts')
+        for seen in ([], [tag(6, 0.7, 200)], [tag(2)]):   # tag 2 alone would say: left
+            decision, memory = nd.beslis(seen, 1, memory)
+            self.assertEqual(decision.actie, 'rechts')
+        self.assertIsNone(nd.beslis([tag(1)], 1, memory)[1].weg)
 
 
 def picture(number, cm, yaw=0, focal=395, size=(640, 480), sideways=0.0):
@@ -164,6 +195,10 @@ class PretendRobot:
         self.clock += wait
 
     def rechtstaan(self): self.stuur('kup', 2)
+
+    def tag_instellingen(self): return {'stop_px': P.TAG_STOP_BREEDTE_PX}
+
+    def tag_meting(self, _goal, _width): pass
 
     def gyro_voor(self, _action): self.clock += 0.3
 
@@ -269,6 +304,63 @@ class DriveTest(unittest.TestCase):
         with mock.patch.object(P, 'TAGS_AAN', False):
             self.assertFalse(self.drive(robot, 'rood'))
         self.assertEqual(robot.sent, [])
+
+
+class UnloadTest(unittest.TestCase):
+    def go(self, number, arrived=True, legen=None):
+        self.legen = legen or mock.Mock()
+        with mock.patch.object(nd, 'naar_tag', return_value=arrived), mock.patch.object(nd, 'omdraaien') as self.turn, \
+                mock.patch.object(nd, '_veilig_stil') as self.still, mock.patch.dict(sys.modules, {'legen': mock.Mock(legen=self.legen)}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            return nd.naar_tag_en_lossen(number)
+
+    def test_empties_once_at_a_dropzone(self):
+        self.assertTrue(self.go(2))
+        self.legen.assert_called_once_with()
+        self.turn.assert_called_once_with()
+        self.still.assert_called()
+
+    def test_not_arrived_or_an_edge_does_not_empty(self):
+        for number, arrived in ((2, False), (5, True)):
+            self.assertFalse(self.go(number, arrived))
+            self.legen.assert_not_called()
+
+    def test_a_failure_while_emptying_is_not_tried_again(self):
+        with self.assertRaises(SystemExit):
+            self.go(2, legen=mock.Mock(side_effect=SystemExit('weg')))
+        self.legen.assert_called_once_with()
+        self.still.assert_called()
+
+    def test_without_turning(self):
+        with mock.patch.object(P, 'TAG_LOSSEN_OMDRAAIEN', False):
+            self.assertTrue(self.go(1))
+        self.turn.assert_not_called()
+        self.legen.assert_called_once_with()
+
+    def test_colour_and_unknown_tag(self):
+        with mock.patch.object(nd, 'naar_tag_en_lossen') as go:
+            nd.naar_dropzone_en_lossen('rood')
+        go.assert_called_once_with(2)
+        with self.assertRaises(SystemExit):
+            nd.naar_tag(20)
+
+    def test_typing_ga_naar_tag_2(self):
+        for answers, expected in ((['ga naar tag 2', 'n'], [2]), (['g', '9', '3', 'j', '4', 'n'], [3, 4])):
+            with mock.patch.object(nd, 'naar_tag_en_lossen', return_value=True) as go, mock.patch.object(sys, 'argv', ['x']), \
+                    mock.patch.object(nd.robot, 'controleer'), mock.patch.object(nd.robot, 'vraag', side_effect=answers), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                nd.main()
+            self.assertEqual([call.args[0] for call in go.call_args_list], expected)
+
+
+class ScenarioTest(unittest.TestCase):
+    """Every scenario of dev-tools/sim_tags.py once: whole drives on drawn pictures. For 20 times each, run that file."""
+
+    def test_every_scenario(self):
+        for name in sim_tags.SCENARIOS:
+            with self.subTest(name=name):
+                result = sim_tags.run((name, 1))
+                self.assertEqual(result['wrong'], '', result['text'])
 
 
 if __name__ == '__main__':

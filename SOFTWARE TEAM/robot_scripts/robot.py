@@ -863,6 +863,16 @@ def draai_instellingen():
     return _vraag("/api/draai")
 
 
+def tag_instellingen():
+    """Het schuifje van zoeken/naar_dropzone.py zoals het nu in het paneel staat: {stop_px}. Opgeslagen waarde: P.TAG_STOP_BREEDTE_PX."""
+    return _vraag("/api/tag")
+
+
+def tag_meting(doel, breedte):
+    """Toon in het paneel hoe breed (pixels) tag 'doel' nu in beeld is; breedte None = niet te zien."""
+    _vraag("/api/tag/meting", {"doel": doel, "breedte": breedte})
+
+
 def naderen_instellingen():
     """De schuifjes van zoeken/naderen.py zoals ze nu in het paneel staan: {manier, stop_lijn, vooruitkijk, achteruit, stap, klein, max, wacht, stap_min, draai_min, pogingen}.
     Opgeslagen waarden: P.NADEREN_MANIER, STOP_LIJN, STOP_VOORUITKIJK, ACHTERUIT_STAP_S, VOORUIT_STAP_S, VOORUIT_STAP_KLEIN_S, NADEREN_MAX_SECONDEN, NA_BEWEGING_WACHT,

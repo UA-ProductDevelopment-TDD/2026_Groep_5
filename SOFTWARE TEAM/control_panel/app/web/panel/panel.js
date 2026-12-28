@@ -6,6 +6,7 @@ import { startGrijpzone } from './grijpzone.js';
 import { startLegen } from './legen.js';
 import { startDraai } from './draai.js';
 import { startNader } from './nader.js';
+import { startTag } from './tag.js';
 
 const tabs = [...document.querySelectorAll('[role=tab]')];
 
@@ -32,5 +33,6 @@ startGrijpzone();
 startLegen();
 startDraai();
 startNader();
+startTag();
 const scripts = startScripts();
 document.getElementById('tab-scripts').addEventListener('click', () => scripts.reload());

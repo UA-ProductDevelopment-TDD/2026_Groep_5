@@ -1,26 +1,30 @@
 """
 naar_dropzone.py  -  de AprilTag van de juiste dropzone zoeken, ernaartoe wandelen en lossen
 ============================================================================================
-Wat het doet: naar_dropzone(kleur) zoekt de tag die bij de kleur hoort (P.DROPZONE_TAG) en wandelt ernaartoe:
+Wat het doet: naar_tag(nummer) zoekt die tag en wandelt ernaartoe; naar_dropzone(kleur) doet dat voor de tag van een kleur (P.DROPZONE_TAG):
   TAG_ZOEKEN   de tag is niet te zien: een stukje draaien, stilstaan, kijken. Ziet hij andere tags, dan draait hij de kortste kant op
                volgens P.TAG_VOLGORDE (met de klok mee). Na een volledige ronde (TAG_RONDE_S) zonder de juiste tag: veilig stoppen.
   UITLIJNEN    de tag staat links of rechts in beeld: een klein beetje draaien.
   NADEREN      de tag staat in het midden: een stapje vooruit, stilstaan, opnieuw kijken.
-  AANGEKOMEN   de tag is TAG_GOED_BEELDEN metingen na elkaar minstens TAG_STOP_BREEDTE_PX breed: True.
+  AANGEKOMEN   de tag is TAG_GOED_BEELDEN metingen na elkaar minstens zo breed als het schuifje zegt (TAG_STOP_BREEDTE_PX): True.
+  RAND         een randtag (P.RANDTAGS) is minstens RANDTAG_BREEDTE_PX breed en niet het doel: wegdraaien. RANDTAGS_AAN = False zet dit uit.
 False = niet gevonden of niet binnen TAG_MAX_S. Hij staat in alle gevallen stil. Hij meet nooit tijdens het wandelen of draaien.
-lossen() draait hem om (het bakje leegt naar achter) en roept legen() uit legen/legen.py op.
+naar_tag_en_lossen(nummer) lost daarna precies 1 keer: omdraaien (het bakje leegt naar achter) en legen() uit legen/legen.py.
 Voor een hoofdlus: naar_dropzone_en_lossen(kleur), als alle blokjes van een kleur op zijn of het bakje vol is.
+Schuifje (boven deze uitleg): hoe breed de tag moet zijn om te stoppen. Het werkt terwijl het script loopt en wordt bij het loslaten bewaard.
 Alle getallen staan in parameters.py bij APRILTAGS. TAGS_AAN = False zet de navigatie uit.
 
 Hoe testen: tabblad Robot > Connect Bittle en tabblad Camera > Connect, dan ▶ Run en kies (volledig testplan: docs/testplan_apriltags.md):
   a: camera stil. Meet hoe vaak hij een tag ziet op een afstand, en rekent TAG_K en TAG_STOP_BREEDTE_PX uit.
   b: droogtest: hij beweegt NIET en toont alleen wat hij zou doen. Beweeg de tag of de robot met de hand.
-  c: naar de tag van een kleur wandelen en daar stoppen.
+  c: naar de tag van een kleur wandelen en daar stoppen (zonder lossen).
+  g: ga naar een tag en los daar. Je mag ook meteen "ga naar tag 2" typen: hij vertrekt dan direct.
   o: omdraaien, om TAG_KEER_S af te stellen.
   e: volledige cyclus: grijpen, naar de dropzone en lossen. Jij zegt wanneer een kleur op is.
 Stoppen: de knop Stop van het paneel (het paneel stuurt dan zelf kbalance). Koppel daarna de camera opnieuw (tabblad Camera > Connect):
 het beeld kan nog op 640 x 480 staan, en het grijpen is afgesteld op 320 x 240.
 Zonder ▶ kan de droogtest ook in een terminal, met het paneel open: python naar_dropzone.py --dry-run rood
+En "ga naar tag 2" (dit beweegt WEL en lost): python naar_dropzone.py --tag 2
 
 Klaar als: a minstens 9 op 10 op 20, 50 en 100 cm; c minstens 8 op 10.
 """
@@ -28,6 +32,7 @@ Klaar als: a minstens 9 op 10 op 20, 50 en 100 cm; c minstens 8 op 10.
 NODIG = ["robot", "camera"]
 
 import os
+import re
 import sys
 import time
 from collections import namedtuple
@@ -46,8 +51,8 @@ import numpy
 Tag = namedtuple("Tag", "id x breedte hoeken", defaults=(None,))
 Besluit = namedtuple("Besluit", "toestand actie seconden reden")   # actie: links, rechts, vooruit, meten, aangekomen
 # breed = metingen na elkaar breed genoeg; gezien = de juiste tag was net nog in beeld; kwijt = beelden na elkaar zonder die tag;
-# kant = de kant waarnaar hij zoekt als hij niets ziet.
-Geheugen = namedtuple("Geheugen", "breed gezien kwijt kant", defaults=(0, False, 0, "rechts"))
+# kant = de kant waarnaar hij zoekt als hij niets ziet; weg = de kant waarnaar hij van een randtag wegdraait, tot hij het doel ziet.
+Geheugen = namedtuple("Geheugen", "breed gezien kwijt kant weg", defaults=(0, False, 0, "rechts", None))
 
 
 # ------------------------------------------------------------------ zien
@@ -113,35 +118,51 @@ def kortste_kant(zichtbaar, doel, volgorde):
     return beste[1]
 
 
-def beslis(tags, doel, geheugen=Geheugen()):
-    """Wat nu? tags = wat zoek_tags() zag, doel = nummer van de juiste tag. Geeft (Besluit, nieuw Geheugen).
-    Andere tags zijn nooit het doel: ze zeggen alleen welke kant hij op moet draaien."""
+def randtag_te_dicht(tags, doel):
+    """De breedste randtag die te groot in beeld is en niet het doel is, of None."""
+    dichtbij = [t for t in tags if P.RANDTAGS_AAN and t.id in P.RANDTAGS and t.id != doel and t.breedte >= P.RANDTAG_BREEDTE_PX]
+    return max(dichtbij, key=lambda t: t.breedte, default=None)
+
+
+def beslis(tags, doel, geheugen=Geheugen(), stop_px=None):
+    """Wat nu? tags = wat zoek_tags() zag, doel = nummer van de juiste tag, stop_px = de drempel (None = TAG_STOP_BREEDTE_PX).
+    Geeft (Besluit, nieuw Geheugen). Andere tags zijn nooit het doel: ze zeggen alleen welke kant hij op moet draaien."""
+    if stop_px is None:
+        stop_px = P.TAG_STOP_BREEDTE_PX
     tag = next((t for t in tags if t.id == doel), None)
+    rand = randtag_te_dicht(tags, doel)
+    if rand is not None and (tag is None or tag.breedte < stop_px):   # is hij er al, dan wandelt hij toch niet meer verder
+        # Altijd dezelfde kant op blijven draaien: anders draait hij voor de rand heen en weer.
+        kant = geheugen.weg or ("rechts" if rand.x < P.TAG_MIDDEN_X else "links")
+        return Besluit("RAND", kant, P.RANDTAG_DRAAI_S, f"randtag {rand.id} is {rand.breedte:.0f} px breed, te dichtbij"), Geheugen(kant=kant, weg=kant)
     if tag is None:
         if geheugen.gezien and geheugen.kwijt + 1 < P.TAG_KWIJT_BEELDEN:   # net nog gezien: eerst opnieuw kijken, niet meteen draaien
             nieuw = geheugen._replace(breed=0, kwijt=geheugen.kwijt + 1)
             return Besluit("TAG_ZOEKEN", "meten", 0.0, f"tag {doel} even niet gezien ({nieuw.kwijt}/{P.TAG_KWIJT_BEELDEN})"), nieuw
-        if tags:
+        if geheugen.weg:
+            kant, reden = geheugen.weg, f"tag {doel} niet gezien, verder weg van de rand"
+        elif tags:
             nummers = [t.id for t in tags]
             kant = kortste_kant(nummers, doel, P.TAG_VOLGORDE)
             reden = f"zie {', '.join(map(str, nummers))}, tag {doel} staat meer naar {kant}"
         else:
             kant, reden = geheugen.kant, "geen tags gezien"
-        return Besluit("TAG_ZOEKEN", kant, P.TAG_ZOEK_STAP_S, reden), Geheugen(kant=kant)
+        return Besluit("TAG_ZOEKEN", kant, P.TAG_ZOEK_STAP_S, reden), Geheugen(kant=kant, weg=geheugen.weg)
     scheef = tag.x - P.TAG_MIDDEN_X
     kant = "links" if scheef < 0 else "rechts"
     nieuw = Geheugen(breed=0, gezien=True, kwijt=0, kant=kant)
     if abs(scheef) > P.TAG_MIDDEN_MARGE:
         return Besluit("UITLIJNEN", kant, P.TAG_DRAAI_STAP_S, f"tag {doel} staat {kant} (x = {tag.x:.2f})"), nieuw
-    if tag.breedte >= P.TAG_STOP_BREEDTE_PX:
+    if tag.breedte >= stop_px:
         nieuw = nieuw._replace(breed=geheugen.breed + 1)
         reden = f"tag {doel} is {tag.breedte:.0f} px breed ({nieuw.breed}/{P.TAG_GOED_BEELDEN})"
         if nieuw.breed >= P.TAG_GOED_BEELDEN:
             return Besluit("AANGEKOMEN", "aangekomen", 0.0, reden), nieuw
         return Besluit("NADEREN", "meten", 0.0, reden), nieuw
-    dichtbij = tag.breedte >= P.TAG_DICHTBIJ_DEEL * P.TAG_STOP_BREEDTE_PX
-    return Besluit("NADEREN", "vooruit", P.TAG_VOORUIT_KLEIN_S if dichtbij else P.TAG_VOORUIT_S,
-                   f"tag {doel} recht voor hem, {tag.breedte:.0f} van {P.TAG_STOP_BREEDTE_PX} px"), nieuw
+    deel = tag.breedte / stop_px
+    stap = P.TAG_VOORUIT_MIN_S if deel >= P.TAG_BIJNA_DEEL else P.TAG_VOORUIT_KLEIN_S if deel >= P.TAG_DICHTBIJ_DEEL else P.TAG_VOORUIT_S
+    return Besluit("NADEREN", "vooruit", stap,
+                   f"tag {doel} recht voor hem, {tag.breedte:.0f} van {stop_px} px"), nieuw
 
 
 # ------------------------------------------------------------------ doen
@@ -214,9 +235,10 @@ def _rijden(doel, droog):
     while time.time() < einde:
         beeld = robot.foto(bewaar=False, na=time.time(), meld=False)   # een beeld van NA het stilstaan
         tags = zoek_tags(beeld)
-        besluit, geheugen = beslis(tags, doel, geheugen)
+        besluit, geheugen = beslis(tags, doel, geheugen, robot.tag_instellingen()["stop_px"])   # het schuifje, bij elke meting opnieuw
         robot.toon_live(teken(beeld, tags, doel, besluit))
         tag = next((t for t in tags if t.id == doel), None)
+        robot.tag_meting(doel, tag.breedte if tag else None)
         afstand = afstand_cm(tag.breedte) if tag else None
         tekst = f"{besluit.toestand}: {besluit.reden}" + (f", ongeveer {afstand:.0f} cm" if afstand else "")
         tekst += f" -> {besluit.actie}" + (f" {besluit.seconden:g} s" if besluit.seconden else "")
@@ -230,7 +252,7 @@ def _rijden(doel, droog):
         if droog:
             time.sleep(P.TAG_DROOG_PAUZE)
             continue
-        if besluit.toestand == "TAG_ZOEKEN":
+        if besluit.toestand in ("TAG_ZOEKEN", "RAND"):
             if gedraaid >= P.TAG_RONDE_S:
                 print(f"Tag {doel} niet gevonden na {gedraaid:.1f} s draaien (een volledige ronde). Hij stopt.", flush=True)
                 return False
@@ -242,16 +264,15 @@ def _rijden(doel, droog):
     return False
 
 
-def naar_dropzone(kleur, droog=False):
-    """Zoek de tag van 'kleur' en wandel ernaartoe. True = hij staat ervoor, stil, en mag lossen. False = niet gelukt (of TAGS_AAN is
-    False); hij staat dan ook stil. droog=True: stuurt niets naar de robot, toont alleen wat hij zou doen."""
+def naar_tag(doel, droog=False):
+    """Zoek tag 'doel' en wandel ernaartoe. True = hij staat ervoor, stil. False = niet gelukt (of TAGS_AAN is False); hij staat dan
+    ook stil. droog=True: stuurt niets naar de robot, toont alleen wat hij zou doen."""
     if not P.TAGS_AAN and not droog:
         print("TAGS_AAN staat uit in parameters.py: hij gaat niet naar de dropzone.", flush=True)
         return False
-    if kleur not in P.DROPZONE_TAG:
-        raise SystemExit(f"Geen tag voor kleur {kleur!r}. Kies uit: {', '.join(P.DROPZONE_TAG)}.")
-    doel = P.DROPZONE_TAG[kleur]
-    print(f"Naar de dropzone van {kleur}: tag {doel}." + (" DROOGTEST: hij beweegt niet." if droog else ""), flush=True)
+    if doel not in P.TAG_VOLGORDE:
+        raise SystemExit(f"Tag {doel} ken ik niet. Kies uit: {', '.join(map(str, P.TAG_VOLGORDE))}.")
+    print(f"Ga naar tag {doel} ({_naam(doel)})." + (" DROOGTEST: hij beweegt niet." if droog else ""), flush=True)
     try:
         if not droog:
             _taghouding()
@@ -262,28 +283,56 @@ def naar_dropzone(kleur, droog=False):
             _veilig_stil()
 
 
+def _naam(nummer):
+    """Wat er bij een tag hoort: de kleur van de dropzone, of "rand"."""
+    return next((f"dropzone {kleur}" for kleur, n in P.DROPZONE_TAG.items() if n == nummer), "rand")
+
+
+def _tag_van(kleur):
+    if kleur not in P.DROPZONE_TAG:
+        raise SystemExit(f"Geen tag voor kleur {kleur!r}. Kies uit: {', '.join(P.DROPZONE_TAG)}.")
+    return P.DROPZONE_TAG[kleur]
+
+
+def naar_dropzone(kleur, droog=False):
+    """naar_tag() voor de tag van 'kleur'."""
+    return naar_tag(_tag_van(kleur), droog)
+
+
 def omdraaien():
     """Een halve draai op de plaats, op tijd (TAG_KEER_S), zodat het bakje naar de dropzone wijst."""
     _gang("draaien", P.CMD_RECHTS, P.TAG_KEER_S)
 
 
 def lossen():
-    """Omdraaien en het bakje leegmaken. Alleen oproepen als naar_dropzone() True gaf."""
+    """Omdraaien (TAG_LOSSEN_OMDRAAIEN) en het bakje leegmaken. Alleen oproepen als naar_tag() True gaf."""
     from legen import legen
-    print("LOSSEN: omdraaien en het bakje leegmaken.", flush=True)
+    print("LOSSEN: " + ("omdraaien en " if P.TAG_LOSSEN_OMDRAAIEN else "") + "het bakje leegmaken.", flush=True)
     try:
-        omdraaien()
+        if P.TAG_LOSSEN_OMDRAAIEN:
+            omdraaien()
         legen()
     finally:
         _veilig_stil()
 
 
-def naar_dropzone_en_lossen(kleur):
-    """Voor de hoofdlus: naar de dropzone van 'kleur' en daar lossen. True = gelost."""
-    if not naar_dropzone(kleur):
+def naar_tag_en_lossen(nummer):
+    """Ga naar tag 'nummer' en los daar precies 1 keer. True = gelost. Niet aangekomen, of een tag zonder dropzone: niet lossen, False.
+    Gaat het lossen halverwege mis, dan probeert hij het niet opnieuw: de fout stopt het script."""
+    if not naar_tag(nummer):
+        print("Niet aangekomen: hij lost niet.", flush=True)
+        return False
+    if nummer not in P.DROPZONE_TAG.values():
+        print(f"Tag {nummer} heeft geen dropzone: hij stopt hier en lost niet.", flush=True)
         return False
     lossen()
+    print("GELOST: hij staat stil.", flush=True)
     return True
+
+
+def naar_dropzone_en_lossen(kleur):
+    """Voor de hoofdlus, bv. als alle blokjes van 'kleur' gevonden zijn: naar die dropzone en daar lossen. True = gelost."""
+    return naar_tag_en_lossen(_tag_van(kleur))
 
 
 # ------------------------------------------------------------------ testen
@@ -357,6 +406,20 @@ def test_rijden(droog):
             return
 
 
+def test_ga_naar_tag(nummer=None):
+    """g: ga naar een tag en los daar. nummer None = vragen."""
+    while True:
+        while nummer not in P.TAG_VOLGORDE:
+            if nummer is not None:
+                print(f"  Die tag ken ik niet. Kies uit: {', '.join(map(str, P.TAG_VOLGORDE))}.", flush=True)
+            nummer = _getal(f"Naar welke tag? ({', '.join(f'{n} = {_naam(n)}' for n in P.TAG_VOLGORDE)}). Hij vertrekt meteen")
+        nummer = int(nummer)
+        print(f"Resultaat: {'gelost' if naar_tag_en_lossen(nummer) else 'NIET gelost'}.", flush=True)
+        if not _ja("Nog een keer?"):
+            return
+        nummer = None
+
+
 def test_omdraaien():
     """o: TAG_KEER_S afstellen."""
     try:
@@ -404,13 +467,21 @@ def main():
         print("Aangekomen." if naar_dropzone(sys.argv[2].lower(), droog=True) else "Niet aangekomen.")
         return
     robot.controleer(robot=True, camera=True)
-    testen = {"a": test_camera, "b": lambda: test_rijden(True), "c": lambda: test_rijden(False), "o": test_omdraaien, "e": test_cyclus}
+    if len(sys.argv) == 3 and sys.argv[1] == "--tag":
+        if not sys.argv[2].isdigit():
+            raise SystemExit("Gebruik: python naar_dropzone.py --tag 2")
+        naar_tag_en_lossen(int(sys.argv[2]))
+        return
+    testen = {"a": test_camera, "b": lambda: test_rijden(True), "c": lambda: test_rijden(False), "g": test_ga_naar_tag, "o": test_omdraaien, "e": test_cyclus}
     while True:
-        keuze = robot.vraag("a = camera stil meten, b = droogtest (beweegt niet), c = naar een tag wandelen, o = omdraaien afstellen, "
-                            "e = volledige cyclus: a/b/c/o/e").strip().lower()
+        keuze = robot.vraag("a = camera stil meten, b = droogtest (beweegt niet), c = naar een tag wandelen, g = ga naar een tag en los, "
+                            "o = omdraaien afstellen, e = volledige cyclus: a/b/c/g/o/e, of typ meteen: ga naar tag 2").strip().lower()
         if keuze in testen:
             return testen[keuze]()
-        print("  Typ a, b, c, o of e.", flush=True)
+        opdracht = re.fullmatch(r"(?:ga naar )?tag (\d+)", keuze)
+        if opdracht:
+            return test_ga_naar_tag(int(opdracht.group(1)))
+        print("  Typ a, b, c, g, o of e, of bv. ga naar tag 2.", flush=True)
 
 
 if __name__ == "__main__":
