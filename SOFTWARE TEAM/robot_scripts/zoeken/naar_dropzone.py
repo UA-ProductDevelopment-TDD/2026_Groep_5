@@ -31,6 +31,7 @@ Klaar als: a minstens 9 op 10 op 20, 50 en 100 cm; c minstens 8 op 10.
 
 NODIG = ["robot", "camera"]
 
+import math
 import os
 import re
 import sys
@@ -333,6 +334,54 @@ def naar_tag_en_lossen(nummer):
 def naar_dropzone_en_lossen(kleur):
     """Voor de hoofdlus, bv. als alle blokjes van 'kleur' gevonden zijn: naar die dropzone en daar lossen. True = gelost."""
     return naar_tag_en_lossen(_tag_van(kleur))
+
+
+def _graden(x):
+    """Hoeveel graden rechts van het midden iets staat dat op x (0 = links, 1 = rechts) in beeld is."""
+    return math.degrees(math.atan((2 * x - 1) * math.tan(math.radians(P.CAMERA_BEELDHOEK / 2))))
+
+
+def blokje_cm(y):
+    """Van hoe dicht tot hoe ver (cm van de camera) een blokje kan liggen dat op hoogte y in beeld staat (0 = boven, 1 = onder)."""
+    (y1, d1), (y2, d2) = P.ZICHT_DICHT, P.ZICHT_VER
+    midden = max(0.0, d1 + (y - y1) * (d2 - d1) / (y2 - y1)) * 100   # vanaf het midden van de Bittle
+    return tuple(max(0.0, midden * (1 + fout) - P.OPRUIM_CAMERA_VOOR_CM) for fout in (-P.OPRUIM_SCHAT_MARGE, P.OPRUIM_SCHAT_MARGE))
+
+
+def kan_in_dropzone_liggen(blokje, dicht, ver, tag, afstand):
+    """Kan een blokje in richting 'blokje', tussen 'dicht' en 'ver' cm, binnen OPRUIM_DROPZONE_CM van de tag liggen? blokje en tag = graden
+    rechts van recht vooruit; afstand = cm tot de tag. 1 mogelijke plek is genoeg."""
+    verschil = math.radians(blokje - tag)
+    plek = min(max(afstand * math.cos(verschil), dicht), ver)
+    return math.hypot(afstand * math.cos(verschil) - plek, afstand * math.sin(verschil)) <= P.OPRUIM_DROPZONE_CM
+
+
+def ligt_bij_dropzone(kleur, midden):
+    """Voor opruimen.py: hij ziet een blokje van 'kleur' op midden = (x, y) in beeld. Ligt het al in de dropzone? Hij zoekt daarvoor de tag van
+    die kleur, ook met de arm naar links en rechts. Tag niet te zien = False."""
+    doel, kant = _tag_van(kleur), robot.naderen_instellingen()["arm_richting"]   # + graden van joint 0 = kant x rechts
+    _taghouding()
+    try:
+        for hoek in P.OPRUIM_KIJK_HOEKEN:
+            robot.stuur(f"i {P.NEK} {hoek}", P.ZOEK_ARM_WACHT)
+            beeld = robot.foto(bewaar=False, na=time.time(), meld=False)
+            tags = zoek_tags(beeld)
+            robot.toon_live(teken(beeld, tags, doel))
+            tag = next((t for t in tags if t.id == doel), None)
+            if tag is not None:
+                afstand = P.TAG_GROOTTE_CM * P.TAG_BEELD_BREEDTE / 2 / math.tan(math.radians(P.CAMERA_BEELDHOEK / 2)) / tag.breedte
+                al_goed = kan_in_dropzone_liggen(_graden(midden[0]), *blokje_cm(midden[1]), hoek * kant + _graden(tag.x), afstand)
+                print(f"Tag {doel} staat op ongeveer {afstand:.0f} cm: het blokje ligt {'waarschijnlijk al in' if al_goed else 'niet in'} de dropzone.", flush=True)
+                return al_goed
+        return False
+    finally:
+        robot.stuur(f"i {P.NEK} 0", P.ZOEK_ARM_WACHT)
+
+
+def wandel_weg(seconden):
+    """Voor opruimen.py: na het lossen rechtdoor, weg van de dropzone (die ligt dan achter hem)."""
+    robot.rechtstaan()
+    _gang("wandelen", P.CMD_VOORUIT, seconden)
 
 
 # ------------------------------------------------------------------ testen

@@ -182,6 +182,7 @@ DRAAI_KWIJT_BEELDEN = 3     # (V) zoveel beelden na elkaar niets gezien = kwijt
 # zoeken/zoek_ronde.py:
 ZOEKRONDE_DRAAI_S = 0.4     # (V) s draaien per stukje als hij niets ziet
 ZOEKRONDE_MAX_S = 600       # (V) s, daarna stopt de zoekronde
+ZOEKRONDE_VOL_S = 16.0      # (M) s draaien zonder een blokje = een volledige ronde (alleen voor opruimen.py). 360 graden / 27 graden per s = 13,3 s, plus marge
 
 # ============================================================ NADEREN
 # zoeken/naderen.py. Schuifjes: tabblad Python scripts > zoeken/naderen.py.
@@ -439,6 +440,13 @@ TAG_RONDE_S = 16.0          # (M) s draaien zonder de juiste tag = een volledige
 TAG_MAX_S = 180             # (V) s, daarna stopt hij hoe dan ook
 TAG_LOSSEN_OMDRAAIEN = True # (V) voor het lossen een halve draai maken: legen() laat de blokjes ACHTER hem vallen. False = alleen legen()
 TAG_KEER_S = 6.7            # (M) s draaien voor een halve draai voor het lossen (180 / 27). Meten met test o
+# zoeken/opruimen.py: blokjes van 1 kleur zoeken en wegbrengen
+OPRUIM_DROPZONE_CM = 45     # (V) een blokje dat zo dicht bij de tag van zijn kleur KAN liggen, laat hij liggen (het ligt al in de dropzone)
+OPRUIM_SCHAT_MARGE = 0.35   # (M) zoveel (deel) kan de geschatte afstand tot een blokje ernaast zitten (ZICHT_DICHT en ZICHT_VER). Nameten
+OPRUIM_CAMERA_VOOR_CM = 10  # (M) zoveel staat de camera voor het midden van de Bittle. SCHATTING
+OPRUIM_KIJK_HOEKEN = (0, 30, -30, 60, -60)   # (M) graden van joint 0 (de arm links/rechts) om die tag te zoeken; hij stopt zodra hij ze ziet. Nakijken of hij op 60 niet omvalt
+OPRUIM_KLEUR_MAX_S = 30 * 60   # (V) s per kleur, daarna stopt opruimen.py. In de simulatie duren 10 blokjes 15 tot 30 minuten
+OPRUIM_WEG_S = 1.0          # (M) s vooruit na het lossen, zodat hij bij het draaien de geloste blokjes niet raakt
 # Testen
 TAG_DROOG_PAUZE = 0.5       # (V) s tussen twee beslissingen in de droogtest
 TAG_TEST_BEELDEN = 10       # (V) beelden per meting in test a

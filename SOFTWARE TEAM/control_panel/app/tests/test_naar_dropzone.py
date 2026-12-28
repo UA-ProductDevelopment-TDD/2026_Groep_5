@@ -20,9 +20,12 @@ import cv2
 import numpy as np
 
 import naar_dropzone as nd
+import opruimen
 import parameters as P
+import sim_opruimen
 import sim_tags
 import tags_printen
+import zoek_ronde
 
 
 def tag(number, x=0.5, width=60):
@@ -361,6 +364,85 @@ class ScenarioTest(unittest.TestCase):
             with self.subTest(name=name):
                 result = sim_tags.run((name, 1))
                 self.assertEqual(result['wrong'], '', result['text'])
+
+
+class CleanUpTest(unittest.TestCase):
+    """zoeken/opruimen.py: tray full -> dropzone -> empty -> search on."""
+
+    def go(self, rounds, arrived=True, clock=lambda: 0):
+        """rounds = (bricks in the tray, why the search stopped) per search. Gives (result, emptied trays, steps away)."""
+        tray, rounds, emptied = mock.Mock(BLOKJES_IN_BAKJE=0), iter(rounds), []
+
+        def search(colour, overslaan, stop_na_ronde):
+            self.assertEqual((colour, overslaan, stop_na_ronde), ('rood', nd.ligt_bij_dropzone, True))
+            tray.BLOKJES_IN_BAKJE, reason = next(rounds)
+            return tray.BLOKJES_IN_BAKJE, reason
+
+        def ride(colour):
+            self.assertEqual(colour, 'rood')
+            if arrived:
+                emptied.append(tray.BLOKJES_IN_BAKJE)
+                tray.BLOKJES_IN_BAKJE = 0
+            return arrived
+        with mock.patch.object(opruimen, 'robot', tray), mock.patch.object(zoek_ronde, 'zoek_ronde', search), \
+                mock.patch.object(nd, 'naar_dropzone_en_lossen', ride), mock.patch.object(nd, 'wandel_weg') as away, \
+                mock.patch.object(opruimen.time, 'time', clock), contextlib.redirect_stdout(io.StringIO()):
+            return opruimen.opruimen('rood'), emptied, away.call_count
+
+    def test_ten_bricks_are_four_rides(self):
+        full = (3, zoek_ronde.BAKJE_VOL)
+        result, emptied, away = self.go([full, full, full, (1, zoek_ronde.RONDE_LEEG)])
+        self.assertEqual((result, emptied, away), ((10, zoek_ronde.RONDE_LEEG), [3, 3, 3, 1], 3))
+
+    def test_nothing_found_does_not_ride(self):
+        self.assertEqual(self.go([(0, zoek_ronde.RONDE_LEEG)]), ((0, zoek_ronde.RONDE_LEEG), [], 0))
+
+    def test_dropzone_not_reached_stops_and_keeps_the_bricks(self):
+        (total, reason), emptied, away = self.go([(3, zoek_ronde.BAKJE_VOL)], arrived=False)
+        self.assertEqual((total, emptied, away), (0, [], 0))
+        self.assertIn('nog 3 blokje(s)', reason)
+
+    def test_time_over_brings_the_last_bricks_and_stops(self):
+        times = iter([0, P.OPRUIM_KLEUR_MAX_S])
+        result, emptied, _ = self.go([(2, 'maximale tijd voorbij')], clock=lambda: next(times))
+        self.assertEqual((result[0], emptied), (2, [2]))
+
+    def search(self, seen, skip, stop=True):
+        """zoek_ronde() while the camera sees `seen`: (result, grabs, turns)."""
+        tray = mock.Mock(BLOKJES_IN_BAKJE=0)
+
+        def grab(_colour, arm):
+            tray.BLOKJES_IN_BAKJE += 1
+            return True
+        with mock.patch.object(zoek_ronde, 'robot', tray), mock.patch.object(zoek_ronde, '_kijk', return_value=seen), \
+                mock.patch.object(zoek_ronde.naderen, 'naderen_en_grijpen', side_effect=grab) as grabs, contextlib.redirect_stdout(io.StringIO()):
+            return zoek_ronde.zoek_ronde('rood', skip, stop), grabs.call_count, tray.draai_links.call_count
+
+    def test_search_stops_after_one_empty_round_or_only_delivered_bricks(self):
+        turns = math.ceil(P.ZOEKRONDE_VOL_S / P.ZOEKRONDE_DRAAI_S)
+        for seen, skip in ((None, None), ((.5, .5), lambda colour, middle: True)):
+            result, grabs, turned = self.search(seen, skip)
+            self.assertEqual((result, grabs), ((0, zoek_ronde.RONDE_LEEG), 0))
+            self.assertAlmostEqual(turned, turns, delta=1)
+
+    def test_search_until_the_tray_is_full(self):
+        for skip in (None, lambda colour, middle: False):
+            self.assertEqual(self.search((.5, .5), skip), ((P.BAKJE_LEEG_NA, zoek_ronde.BAKJE_VOL), P.BAKJE_LEEG_NA, 0))
+
+    def test_which_bricks_can_lie_in_the_dropzone(self):
+        for brick, near, far, tag_at, cm, expected in ((0, 20, 40, 0, 60, True), (0, 5, 10, 0, 90, False), (0, 20, 40, 90, 80, False),
+                                                       (-20, 10, 30, 40, 40, True), (0, 10, 60, 180, 60, False)):
+            with self.subTest(brick=brick, tag=tag_at, cm=cm):
+                self.assertEqual(nd.kan_in_dropzone_liggen(brick, near, far, tag_at, cm), expected)
+
+    def test_lower_in_the_picture_is_closer(self):
+        low, high = nd.blokje_cm(.9), nd.blokje_cm(.4)
+        self.assertTrue(0 <= low[0] < low[1] < high[1] and low[0] < high[0])
+
+    def test_a_whole_clean_up(self):
+        result = sim_opruimen.run(1)
+        self.assertEqual(result['wrong'], '', result['text'])
+        self.assertGreater(result['delivered'], 0)
 
 
 if __name__ == '__main__':

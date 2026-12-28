@@ -29,8 +29,11 @@ Stoppen kan altijd met **Stop**. Koppel daarna de camera opnieuw: het beeld kan 
 | o. Omdraaien | `o` | Zet hem op een lijn en meet hoeveel graden hij draait. | ongeveer 180° | `TAG_KEER_S` (het script rekent de waarde uit) |
 | g. Ga naar tag en los | `ga naar tag 2` | Blokjes in het bakje, robot op 1 m. Hij vertrekt meteen. | hij stopt voor tag 2, draait om, lost 1 keer en blijft staan; de blokjes liggen in de dropzone | te ver of te dicht: het schuifje. Scheef omgedraaid: `TAG_KEER_S` (stap o) |
 | e. Volledige cyclus | `e` | Blokjes leggen, laten grijpen, wegbrengen en lossen. Jij zegt wanneer een kleur op is. | blokjes liggen in de juiste dropzone | zie hierboven; lossen zelf: tabblad Camera > legen |
+| Alles samen | Run `opruimen.py`, typ de kleur | Bakje leeg, eerst 4 blokjes van 1 kleur tussen 20 en 50 cm van hem. | 2 ritten (3 + 1), alles in de juiste dropzone, hij raapt daar niets terug op en stopt vanzelf | raapt geloste blokjes op: `OPRUIM_DROPZONE_CM` of `OPRUIM_SCHAT_MARGE` hoger. Laat goede blokjes liggen: lager. Valt om bij het opzij kijken: 60 en -60 uit `OPRUIM_KIJK_HOEKEN` |
 
-**Het schuifje** staat in tabblad Python scripts boven de uitleg als je `naar_dropzone.py` kiest. Lager = hij stopt verder van de tag, hoger =
+Meet voor `opruimen.py` eerst `ZICHT_DICHT` en `ZICHT_VER` na met de huidige armstand: daaruit schat hij hoe ver een blokje ligt.
+
+**Het schuifje** staat in tabblad Python scripts boven de uitleg als je `naar_dropzone.py` of `opruimen.py` kiest. Lager = hij stopt verder van de tag, hoger =
 dichterbij. Ernaast staat hoe breed de tag nu is. Je mag schuiven terwijl hij rijdt; bij het loslaten wordt de waarde bewaard. Het gaat
 niet hoger dan 200: dichterbij valt de bovenkant van de tag uit beeld (in de simulatie).
 
@@ -52,6 +55,12 @@ Alle situaties 20 keer, zonder scherm (ongeveer 1 minuut), vanuit `SOFTWARE TEAM
 
 ```powershell
 .venv\Scripts\python.exe dev-tools\sim_tags.py
+```
+
+Zoeken, wegbrengen en lossen met 10 blokjes, 20 keer (het zien en grijpen van blokjes is daarin nagebootst):
+
+```powershell
+.venv\Scripts\python.exe dev-tools\sim_opruimen.py
 ```
 
 Simulatie in het paneel: start het control panel, open het tabblad Simulation, en voer dit uit vanuit `SOFTWARE TEAM/control_panel`.
