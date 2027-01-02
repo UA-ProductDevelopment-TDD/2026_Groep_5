@@ -22,6 +22,7 @@ import grijpzone
 import gyro_acties
 import legenzone
 import draaizone
+import tagzone
 import naderzone
 import main_script
 import skills
@@ -601,6 +602,46 @@ class DraaiTest(unittest.TestCase):
             self.assertIn(f'{key}: v =>', script)
 
 
+class TagTest(unittest.TestCase):
+    """The slider of zoeken/naar_dropzone.py and the width it reports."""
+
+    def test_save_rewrites_only_its_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'parameters.py'
+            path.write_text('A = 1\nTAG_STOP_BREEDTE_PX = 160   # c\nB = 2\n', encoding='utf-8')
+            live = tagzone.Live(path)
+            live.set({'stop_px': 123})
+            live.save()
+            self.assertEqual(tagzone.Live(path).get(), {'stop_px': 123})   # as after a restart
+            text = path.read_text(encoding='utf-8')
+            self.assertTrue(text.startswith('A = 1\nTAG_STOP_BREEDTE_PX = 123 ') and text.endswith('B = 2\n'))
+
+    def test_routes(self):
+        with tempfile.TemporaryDirectory() as folder, TestClient(server.app) as client:
+            path = Path(folder) / 'parameters.py'
+            path.write_bytes(tagzone.PARAMETERS.read_bytes())
+            with mock.patch.object(server, 'tag_live', tagzone.Live(path)), mock.patch.object(server, 'tag_measured', tagzone.Measured()):
+                self.assertEqual(client.get('/api/tag').json(), tagzone.saved())
+                self.assertEqual(client.post('/api/tag', json={'values': {'stop_px': 90}}).json(), {'stop_px': 90})
+                self.assertEqual(client.get('/api/tag').json(), {'stop_px': 90})
+                self.assertEqual(tagzone.saved(path), tagzone.saved())     # not written yet
+                self.assertEqual(client.post('/api/tag', json={'values': {'stop_px': 900}}).status_code, 400)
+                client.post('/api/tag/opslaan', json={'values': {'stop_px': 95}})
+                self.assertEqual(tagzone.saved(path), {'stop_px': 95})
+                self.assertEqual(client.get('/api/tag/meting').json(), {'doel': None, 'breedte': None, 'oud': None})
+                client.post('/api/tag/meting', json={'doel': 2, 'breedte': 87.5})
+                answer = client.get('/api/tag/meting').json()
+                self.assertEqual((answer['doel'], answer['breedte']), (2, 87.5))
+                self.assertLess(answer['oud'], 5)
+                self.assertEqual(client.post('/api/tag/meting', json={'doel': 2, 'breedte': 'x'}).status_code, 400)
+
+    def test_the_slider_is_in_the_page(self):
+        page = (PANEL / 'index.html').read_text(encoding='utf-8')
+        low, high = tagzone.RANGES['stop_px']
+        self.assertIn(f'id="tag-stop_px" min="{low}" max="{high}"', page)
+        self.assertIn("'zoeken/naar_dropzone.py'", (PANEL / 'scripts.js').read_text(encoding='utf-8'))
+
+
 class NaderTest(unittest.TestCase):
     """zoeken/naderen.py with a fake panel and faked pictures, and the saved slider values."""
 
@@ -1055,22 +1096,20 @@ class NaderTest(unittest.TestCase):
         self.assertEqual(moves, [P.CMD_RECHTS] * (P.NADEREN_ZOEKDRAAIEN - 1))        # never CMD_ACHTERUIT
         self.assertEqual(self.poses(sent), [self.pose(-5)])                           # FIJN_MAX / 2 back, once
 
-    def test_backs_up_until_it_sees_a_brick_that_was_too_close(self):
-        walked = []
-        pictures = iter([self.zicht(False), self.zicht(True, y=0.55)])
-        heights = iter([0.2, 0.55, 0.7])   # in the search posture: below the stop line (0.65) he keeps taking small steps
+    def test_too_close_while_walking_looks_down_at_once(self):
+        """The brick went under the camera while walking: no step and no shifting first, but straight to the looking posture (step 3)."""
+        walked, looked = [], []
         with mock.patch.object(self.script, '_doorlopen', lambda kleur, einde: walked.append(1) or 'dichtbij'), \
                 mock.patch.object(self.script, '_teken', lambda z, lijn: z.beeld), \
-                mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde, arm=False: True), \
-                mock.patch.object(self.script, '_kijk_zoek', lambda kleur: next(pictures)), \
+                mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde, arm=False: looked.append(1) or True), \
                 mock.patch.object(self.script.draai_naar_blokje, 'draai_naar_blokje',
-                                  lambda kleur, kijk, bewogen: self.script._laatste.update(z=self.zicht(True, y=next(heights))) or True):
+                                  lambda kleur, kijk, bewogen: self.script._laatste.update(z=self.zicht(True, y=0.2)) or True):
             result, sent = self.run_nader_plain()
         self.assertTrue(result)
-        self.assertEqual(sent.count(self.robot.P.CMD_VOORUIT), 1)                    # one small step before the looking posture
-        self.assertEqual(sent.count(self.robot.P.CMD_ACHTERUIT), 0)                  # shifting, never walking back
-        self.assertEqual(self.poses(sent), [self.pose(-2), self.pose(-5)])           # FIJN_MAX x 1/4 (2.5 -> 2) and x 2/4, until it is seen again
-        self.assertEqual(walked, [1])   # afterwards only small steps
+        self.assertEqual((walked, looked), ([1], [1]))
+        self.assertEqual(sent.count(self.robot.P.CMD_VOORUIT), 0)
+        self.assertEqual(sent.count(self.robot.P.CMD_ACHTERUIT), 0)
+        self.assertEqual(self.poses(sent), [])
 
     def test_not_in_the_looking_posture_and_under_the_claw_backs_up(self):
         looks = iter([None, True])

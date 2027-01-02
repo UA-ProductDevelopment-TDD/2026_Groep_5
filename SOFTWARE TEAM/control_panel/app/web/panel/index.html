@@ -118,6 +118,11 @@
         <button type="button" id="draaiSave">Opslaan</button>
         <span id="draaiStatus" class="status"></span>
       </div>
+      <div id="tagBlok" class="legen-blok" hidden>
+        <label>Stoppen als de tag zo breed is <input type="range" id="tag-stop_px" min="60" max="200" step="1"> <output id="tagWaarde-stop_px"></output></label>
+        <span>Nu: <output id="tagNu">geen meting</output></span>
+        <span id="tagStatus" class="status"></span>
+      </div>
       <img id="scriptLive" class="live" alt="Live beeld van het script" hidden>
       <div class="scripts-body">
         <section><h3>Uitleg</h3><pre class="code" id="scriptDoc">Laden…</pre></section>

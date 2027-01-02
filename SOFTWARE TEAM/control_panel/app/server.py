@@ -30,6 +30,7 @@ import grijpzone
 import gyro_acties
 import legenzone
 import draaizone
+import tagzone
 import naderzone
 from main_script import MainScript, RobotRelay, list_scripts
 from packs import list_packs, pack_path, save_pack, validate_controls
@@ -1097,6 +1098,40 @@ def draai_opslaan(body: dict):
     """The Draaien Opslaan button: write these values into parameters.py."""
     draai_live.set(body.get('values'))
     return draai_live.save()
+
+
+tag_live, tag_measured = tagzone.Live(), tagzone.Measured()
+
+
+@app.get('/api/tag')
+def tag_get():
+    """How wide the tag must be to stop, as the slider shows now (robot.tag_instellingen())."""
+    return tag_live.get()
+
+
+@app.post('/api/tag')
+def tag_set(body: dict):
+    """Set the value; zoeken/naar_dropzone.py uses it for its next picture."""
+    return tag_live.set(body.get('values'))
+
+
+@app.post('/api/tag/opslaan')
+def tag_opslaan(body: dict):
+    """The slider was let go: write the value into parameters.py."""
+    tag_live.set(body.get('values'))
+    return tag_live.save()
+
+
+@app.get('/api/tag/meting')
+def tag_meting_get():
+    """The last width the script measured, for the page."""
+    return tag_measured.get()
+
+
+@app.post('/api/tag/meting')
+def tag_meting_set(body: dict):
+    """The script tells how wide the tag is now (robot.tag_meting())."""
+    return tag_measured.set(body.get('doel'), body.get('breedte'))
 
 
 nader_live = naderzone.Live()

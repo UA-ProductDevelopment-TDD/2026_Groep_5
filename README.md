@@ -16,6 +16,18 @@ Dubbelklik **`Start control panel.cmd`**. De browser opent het bedieningspaneel 
 De eerste keer installeert het alles zelf (enkele minuten, internet nodig). Venster open laten; sluiten = stoppen.
 Gebruik Chrome of Edge (Bluetooth vanuit de browser werkt alleen daar).
 
+## Naar de dropzone met AprilTags
+
+Achter elke dropzone staat een AprilTag (een soort eenvoudige QR-code). De robot zoekt het nummer dat bij de kleur van de blokjes hoort,
+wandelt ernaartoe en stopt ervoor. Hij let daarbij niet op kleuren, dus blokjes kunnen hem niet in de war brengen.
+
+* `zoeken/tags_printen.py` maakt de tags als PDF, `zoeken/naar_dropzone.py` rijdt ernaartoe (beide in `robot_scripts`).
+* Alle instellingen staan in `parameters.py` bij APRILTAGS. `TAGS_AAN = False` zet het uit.
+* Apart testen: Run `naar_dropzone.py` in het paneel en typ `ga naar tag 2`. Hij wandelt ernaartoe, stopt, draait om en lost 1 keer (`legen()`).
+* Met het schuifje boven de uitleg kies je hoe breed (pixels) de tag moet zijn om te stoppen. Dichtbij een randtag (5, 6, 7) draait hij weg.
+* `zoeken/opruimen.py` doet alles na elkaar voor 1 kleur: blokjes grijpen, bij een vol bakje (3) naar de dropzone, lossen en verder zoeken.
+* Testen, met en zonder robot: [testplan](SOFTWARE%20TEAM/docs/testplan_apriltags.md). Op de echte robot is dit nog niet getest.
+
 ## Wat staat waar
 
 | Map | Wat | Wie |
