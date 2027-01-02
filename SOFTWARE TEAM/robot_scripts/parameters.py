@@ -211,6 +211,8 @@ CMD_BOCHT_RECHTS = "kwkR"  # (V) wandelen met een bocht naar rechts
 NADEREN_BOCHT_MIN_S = 0.5   # (V) s minstens in dezelfde gang blijven voor hij weer van gang wisselt
 NADEREN_WANDEL_KWIJT_S = 1.5   # (V) s zonder blokje tijdens het doorlopen voor het "kwijt" is (en minstens DRAAI_KWIJT_BEELDEN beelden)
 NADEREN_WAAKHOND_S = 1.5   # (V) s zonder nieuw beeld tijdens het doorlopen: stilstaan (hij wandelt nooit blind door)
+NADEREN_STOP_OPZIJ = 0.25   # (V) tijdens het doorlopen: zover naast het midden (DOELVAK_X, fractie van de breedte) = stoppen en centreren
+NADEREN_STOP_OPZIJ_BEELDEN = 3   # (V) zoveel beelden na elkaar, dan pas
 NADEREN_ZOEKDRAAIEN = 3   # (V) zo vaak bijdraaien naar de laatste kant als hij het blokje na het doorlopen niet terugvindt
 # Arm draaien (naderen.py, modi "arm draaien"): in de dichte zone draait joint 0 (de nek) de arm met camera en klauw links/rechts in plaats van het lichaam.
 ARM_GRADEN_PER_PIXEL = 0.2   # tabblad Python scripts > Naderen > Opslaan

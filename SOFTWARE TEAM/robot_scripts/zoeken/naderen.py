@@ -15,6 +15,9 @@ naderen(kleur), in de zoekhouding met de klauw DICHT, in de dichte zone met de k
        Verdwijnt het terwijl het al onder NADEREN_DICHTBIJ_Y lag, dan is het te dichtbij: meteen stoppen, stapjes
        ACHTERUIT_STAP_S tot hij het weer ziet (hooguit NADEREN_ACHTERUIT_MAX), dan alleen nog kleine stapjes.
        Komt er NADEREN_WAAKHOND_S s geen beeld, dan staat hij stil.
+       Geeft de camera hetzelfde oude beeld nog eens, dan stopt hij meteen en wandelt pas verder bij een nieuw beeld.
+       Ligt het blokje NADEREN_STOP_OPZIJ_BEELDEN beelden na elkaar meer dan NADEREN_STOP_OPZIJ naast het midden (DOELVAK_X), dan
+       stopt hij, centreert opnieuw met draai_naar_blokje en wandelt verder (telt niet als kwijt).
     "stapjes":    2. VOORUIT_STAP_S vooruit, stilstaan, arm terug op de zoekhoek, nieuw beeld, en opnieuw vanaf 1, tot het
        blokje in de dichte zone ligt.
   Dichte zone (dezelfde kijkhouding en hetzelfde DOELVAK als de leermodus d van grijpen.py: rechtstaan, klauw OPEN op KLAUW_OPEN, arm op
@@ -73,10 +76,6 @@ Hoe testen: tabblad Robot > Connect Bittle en tabblad Camera > Connect, dan ▶ 
      BAKJE_LEEG_NA blokjes in, dan vraagt hij om het bakje met de hand leeg te maken.
   d: "naderen (arm draaien)": zoals n, maar in de dichte zone draait de arm. Leg het blokje ook eens schuin: links/rechts naast het doelvak.
   e: "naderen en grijpen (arm draaien)": zoals d, dan meteen grijpen_naar_bakje(kleur) met de arm in die zijhoek; daarna "In het bakje? j/n".
-
-Testmodus w (arm_stil_wandelen): typ w, zet hem met vrije ruimte rondom neer en druk Enter. Hij wandelt WANDEL_ARM_TEST_S s vooruit en draait
-dan even lang naar links, met ALLEEN de poten (GANG_SKILL, GANG_DRAAI_SKILL; geen kbalance), dus de arm krijgt geen commando. Jij antwoordt of
-de arm stil bleef en of hij goed wandelde en draaide.
 
 Testmodus a (arm_draaien): typ a, kies een kleur, druk Enter. Joint 0 (de nek) gaat rustig naar -20, 0, +20 en 0 (ARM_DRAAI_TEST_*
 in parameters.py), met het live beeld erbij. Kijk of arm en camera links/rechts draaien en welke kant + is; je beantwoordt dat in OUTPUT.
@@ -170,12 +169,14 @@ def _teken(z, stop_lijn):
 def _doorlopen(kleur, einde):
     """Wandelen en bijsturen zonder te stoppen. De robot moet in zoekhouding staan en het blokje voor hem hebben.
     True = het blokje haalt (straks) de STOP_LIJN; "dichtbij" = het verdween terwijl het al dichtbij was; None = kwijt;
-    False = de tijd is om. Hij staat in alle gevallen stil na afloop."""
+    "scheef" = te ver naast het midden, eerst opnieuw centreren; False = de tijd is om. Hij staat in alle gevallen stil na afloop."""
     robot.gyro_voor("wandelen")
     hond = _Waakhond()
     gang, gewisseld, kwijt = None, 0.0, 0
     vorige_y, over = None, 0   # over = zoveel beelden na elkaar haalt het de STOP_LIJN
     gezien = time.time()   # wanneer het blokje het laatst in beeld was
+    beeld_tijd, oud_sinds = None, None   # tijd van het vorige beeld; oud_sinds = sinds wanneer hij op een nieuw beeld wacht
+    opzij = 0   # zoveel beelden na elkaar ligt het meer dan NADEREN_STOP_OPZIJ naast het midden
     try:
         hond.voed()
         robot.start_lopen(P.CMD_VOORUIT)
@@ -186,11 +187,26 @@ def _doorlopen(kleur, einde):
             begin = time.time()
             z = robot.zie_blokje(kleur)
             duur = time.time() - begin
+            tijd = robot.beeld_info().get("tijd")
+            if tijd is not None and tijd == beeld_tijd:   # hetzelfde oude beeld: niet blind doorlopen
+                if oud_sinds is None:
+                    print("OUD BEELD: de camera gaf geen nieuw beeld. Meteen stoppen tot er een nieuw is.", flush=True)
+                    hond.stop()
+                    robot.stop_lopen()
+                    gang, oud_sinds = None, begin
+                continue
+            beeld_tijd = tijd
+            if oud_sinds is not None:
+                print("Weer een nieuw beeld: verder.", flush=True)
+                gezien += time.time() - oud_sinds   # het stilstaan telt niet mee voor "kwijt"
+                oud_sinds = None
+                robot.gyro_voor("wandelen")   # stop_lopen zette de gyro op "stilstaan"
             hond.voed()
             robot.toon_live(_teken(z, w["stop_lijn"]))
             if hond.gebeten:
                 hond.gebeten, gang = False, None   # hij staat stil: de gang opnieuw sturen
             if z.vlek is None:
+                opzij = 0
                 if _was_dichtbij():
                     print(f"Uit beeld terwijl het dichtbij was (y = {_laatste['y']:.2f}): te dichtbij, meteen stoppen.", flush=True)
                     return "dichtbij"
@@ -214,6 +230,11 @@ def _doorlopen(kleur, einde):
             if over >= P.STOP_LIJN_BEELDEN:   # niet op 1 uitschieter stoppen
                 print("Haalt de STOP_LIJN: stoppen, dan kleine stapjes.", flush=True)
                 return True
+            opzij = opzij + 1 if abs(scheef) > P.NADEREN_STOP_OPZIJ else 0
+            if opzij >= P.NADEREN_STOP_OPZIJ_BEELDEN:
+                print(f"TE VER OPZIJ: {opzij} beelden na elkaar meer dan {P.NADEREN_STOP_OPZIJ:.2f} naast het midden. "
+                      "Stoppen en opnieuw centreren.", flush=True)
+                return "scheef"
             if abs(scheef) > marge:
                 wens = P.CMD_BOCHT_LINKS if scheef < 0 else P.CMD_BOCHT_RECHTS
             elif abs(scheef) <= marge / 2 or gang is None:
@@ -658,6 +679,8 @@ def naderen(kleur, arm=False):
             if gekomen is not True:
                 _zoek_arm()   # kbalance zette de arm op 0: terug op de zoekhoek voor hij verder kijkt (aan de STOP_LIJN gaat hij naar beneden)
             _bewogen()
+            if gekomen == "scheef":
+                continue   # bovenaan de lus centreert draai_naar_blokje opnieuw; geen zoekpoging
             if gekomen == "dichtbij":
                 kleine_stapjes = True
                 opnieuw_zoeken = not _achteruit_tot_zichtbaar(kleur)
@@ -806,25 +829,6 @@ def arm_draaien(kleur=None):
     print(f"Resultaat: joint {P.NEK} draait de arm {'wel' if draaide else 'niet'} links/rechts; + = {kant}.", flush=True)
 
 
-def arm_stil_wandelen():
-    """Testmodus w: wandelen en links draaien met ALLEEN de poten (robot.gang_start: het paneel stuurt de frames van de gang), zonder kwkF, kvtL
-    of kbalance. De arm krijgt geen enkel commando. Jij zegt of de arm stil bleef en of hij goed wandelde en draaide."""
-    _zoekhouding()
-    robot.vraag(f"Zet hem met vrije ruimte rondom en druk Enter. Hij wandelt {P.WANDEL_ARM_TEST_S:g} s vooruit, stopt, en draait dan "
-                f"{P.WANDEL_ARM_TEST_S:g} s naar links. Alleen de poten bewegen (Stop in het paneel stopt hem)")
-    for wat, actie, gang in (("vooruit", "wandelen", P.GANG_SKILL), ("links draaien", "draaien", P.GANG_DRAAI_SKILL)):
-        robot.gyro_voor(actie)
-        print(f"{wat}: {P.WANDEL_ARM_TEST_S:g} s met de poten ({gang}).", flush=True)
-        try:
-            robot.gang_start(gang)
-            time.sleep(P.WANDEL_ARM_TEST_S)
-        finally:
-            robot.gang_stop()
-    stil = grijpen.vraag_ja_nee("Bleef de arm de HELE tijd stil (starten, lopen, stoppen, draaien)? j/n")
-    vooruit = grijpen.vraag_ja_nee("Wandelde hij goed vooruit (ongeveer zoals anders)? j/n")
-    links = grijpen.vraag_ja_nee("Draaide hij goed naar links? j/n")
-    print(f"Resultaat: arm {'stil' if stil else 'NIET stil'}, vooruit {'goed' if vooruit else 'NIET goed'}, "
-          f"links draaien {'goed' if links else 'NIET goed'}.", flush=True)
 
 def main():
     robot.controleer(robot=True, camera=True)
@@ -832,23 +836,19 @@ def main():
     try:
         while True:
             keuze = robot.vraag("n = naderen, g = naderen en grijpen, d = naderen (arm draaien), "
-                                "e = naderen en grijpen (arm draaien), a = arm_draaien (test), "
-                                "w = wandelen met alleen de poten (test): n/g/d/e/a/w").strip().lower()
-            if keuze in ("n", "g", "d", "e", "a", "w"):
+                                "e = naderen en grijpen (arm draaien), a = arm_draaien (test): n/g/d/e/a").strip().lower()
+            if keuze in ("n", "g", "d", "e", "a"):
                 break
-            print("  Typ n, g, d, e, a of w.")
-        if keuze == "w":
-            arm_stil_wandelen()
-        elif keuze == "a":
+            print("  Typ n, g, d, e of a.")
+        if keuze == "a":
             arm_draaien(grijpen.vraag_kleur())
         elif keuze in ("d", "e"):
             (testen if keuze == "d" else testen_grijpen)(grijpen.vraag_kleur(), arm=True)
         else:
             {"n": testen, "g": testen_grijpen}[keuze](grijpen.vraag_kleur())
     finally:
-        if keuze != "w":   # na testmodus w blijft alles zoals het stond: kup zou de arm verplaatsen en de test verstoren
-            robot.stuur(f"i {P.NEK} 0")
-            robot.rechtstaan()
+        robot.stuur(f"i {P.NEK} 0")
+        robot.rechtstaan()
 
 
 if __name__ == "__main__":

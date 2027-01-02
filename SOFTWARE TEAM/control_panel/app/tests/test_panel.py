@@ -975,9 +975,9 @@ class NaderTest(unittest.TestCase):
             self.assertIsNone(self.script.draai_naar_blokje.draai_naar_blokje('rood', kijk=lambda kleur: None))
         self.assertNotIn(self.robot.P.CMD_LINKS, sent)
 
-    def walk(self, *places, watchdog=60, slow=None, w=None, lost_after=0):
+    def walk(self, *places, watchdog=60, slow=None, w=None, lost_after=0, times=None):
         """_doorlopen() seeing these places in turn while walking: (result, commands). (x, y) or None (not seen).
-        slow = seconds the second picture takes."""
+        slow = seconds the second picture takes. times = the arrival time of each picture (default: every one is new)."""
         import time
         sent, seen, pictures = [], iter(places), []
         robot, script = self.robot, self.script
@@ -988,7 +988,11 @@ class NaderTest(unittest.TestCase):
                 time.sleep(slow)
             place = next(seen)
             return self.zicht(False) if place is None else self.zicht(True, *place)
+
+        def info():
+            return {'tijd': times[len(pictures) - 1] if times else len(pictures)}
         with mock.patch.object(robot, '_vraag', self.fake_vraag(sent, {**self.W, 'manier': 'doorlopend', **(w or {})})), \
+                mock.patch.object(robot, 'beeld_info', info), \
                 mock.patch.dict(script._laatste, {'x': None, 'y': None}), \
                 mock.patch.object(robot, 'zie_blokje', zie), mock.patch.object(robot, 'toon_live', lambda beeld: None), \
                 mock.patch.object(robot, 'PANEEL', 'unused'), mock.patch.object(script, '_teken', lambda z, lijn: None), \
@@ -1096,20 +1100,55 @@ class NaderTest(unittest.TestCase):
         self.assertEqual(moves, [P.CMD_RECHTS] * (P.NADEREN_ZOEKDRAAIEN - 1))        # never CMD_ACHTERUIT
         self.assertEqual(self.poses(sent), [self.pose(-5)])                           # FIJN_MAX / 2 back, once
 
-    def test_too_close_while_walking_looks_down_at_once(self):
-        """The brick went under the camera while walking: no step and no shifting first, but straight to the looking posture (step 3)."""
-        walked, looked = [], []
+    def test_too_close_while_walking_backs_up_before_looking_down(self):
+        """The brick went under the camera while walking: first shift back until it is seen, then the looking posture."""
+        walked, backed, looked = [], [], []
+        heights = iter([0.2, 0.7])
         with mock.patch.object(self.script, '_doorlopen', lambda kleur, einde: walked.append(1) or 'dichtbij'), \
+                mock.patch.object(self.script, '_achteruit_tot_zichtbaar', lambda kleur: backed.append(1) or True), \
                 mock.patch.object(self.script, '_teken', lambda z, lijn: z.beeld), \
                 mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde, arm=False: looked.append(1) or True), \
                 mock.patch.object(self.script.draai_naar_blokje, 'draai_naar_blokje',
-                                  lambda kleur, kijk, bewogen: self.script._laatste.update(z=self.zicht(True, y=0.2)) or True):
+                                  lambda kleur, kijk, bewogen: self.script._laatste.update(z=self.zicht(True, y=next(heights))) or True):
             result, sent = self.run_nader_plain()
         self.assertTrue(result)
-        self.assertEqual((walked, looked), ([1], [1]))
+        self.assertEqual((walked, backed, looked), ([1], [1], [1]))
         self.assertEqual(sent.count(self.robot.P.CMD_VOORUIT), 0)
         self.assertEqual(sent.count(self.robot.P.CMD_ACHTERUIT), 0)
-        self.assertEqual(self.poses(sent), [])
+
+    def test_an_old_picture_stops_at_once_until_a_new_one(self):
+        P = self.robot.P
+        result, sent = self.walk((0.6, 0.2), (0.6, 0.2), (0.6, 0.2), (0.6, 0.9), (0.6, 0.9), times=[1, 1, 1, 2, 3])
+        self.assertTrue(result)
+        self.assertEqual(self.gaits(sent), [P.CMD_VOORUIT, P.CMD_STIL, P.CMD_VOORUIT, P.CMD_STIL])
+
+    def test_old_pictures_do_not_count_for_the_stop_line_or_sideways(self):
+        # the same far-right, low picture three times: counted once, so neither the stop line nor "scheef" is reached
+        result, _ = self.walk((0.95, 0.9), (0.95, 0.9), (0.95, 0.9), None, times=[1, 1, 1, 2])
+        self.assertEqual(result, 'dichtbij')
+
+    def test_three_pictures_far_to_the_side_stop_to_centre_again(self):
+        P = self.robot.P
+        result, sent = self.walk((0.9, 0.2), (0.9, 0.2), (0.9, 0.2))
+        self.assertEqual(result, 'scheef')
+        self.assertEqual(self.gaits(sent), [P.CMD_VOORUIT, P.CMD_BOCHT_RECHTS, P.CMD_STIL])
+
+    def test_two_pictures_far_to_the_side_keep_walking(self):
+        result, _ = self.walk((0.9, 0.2), (0.9, 0.2), (0.6, 0.2), (0.9, 0.2), (0.9, 0.2), None, (0.9, 0.2), (0.6, 0.9), (0.6, 0.9),
+                              lost_after=30)
+        self.assertTrue(result)
+
+    def test_too_far_to_the_side_centres_again_and_walks_on_without_a_search(self):
+        answers, turned, searched = iter(['scheef', True]), [], []
+        with mock.patch.object(self.script, '_doorlopen', lambda kleur, einde: next(answers)), \
+                mock.patch.object(self.script, '_zoeken', lambda poging: searched.append(poging)), \
+                mock.patch.object(self.script, '_teken', lambda z, lijn: z.beeld), \
+                mock.patch.object(self.script, '_laatste_stuk', lambda kleur, einde, arm=False: True), \
+                mock.patch.object(self.script.draai_naar_blokje, 'draai_naar_blokje',
+                                  lambda kleur, kijk, bewogen: turned.append(1) or self.script._laatste.update(z=self.zicht(True, y=0.2)) or True):
+            result, _ = self.run_nader_plain()
+        self.assertTrue(result)
+        self.assertEqual((len(turned), searched, next(answers, None)), (2, [], None))
 
     def test_not_in_the_looking_posture_and_under_the_claw_backs_up(self):
         looks = iter([None, True])
