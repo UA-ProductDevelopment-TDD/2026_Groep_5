@@ -56,6 +56,9 @@ class Robot(sim_tags.Robot):
         self.clock += seconds
         self.stop_lopen()
 
+    def draai_arm_stil(self, _side, seconds):   # zoek_ronde only turns left
+        self.draai_links(seconds)
+
     def nearest(self):
         """The nearest brick he sees now, delivered or not: (cm, index in all bricks) or None."""
         cx, cy = self.camera()

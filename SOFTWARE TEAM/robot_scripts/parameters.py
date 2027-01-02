@@ -180,6 +180,9 @@ DRAAI_STAP_S = 0.2   # tabblad Python scripts > Draaien > Opslaan
 DRAAI_MAX_POGINGEN = 12   # tabblad Python scripts > Draaien > Opslaan
 DRAAI_KWIJT_BEELDEN = 3     # (V) zoveel beelden na elkaar niets gezien = kwijt
 # zoeken/zoek_ronde.py:
+ZOEK_ARM_STIL = True   # (V) True = tussen twee beelden alleen draaien en stoppen met de poten (geen kbalance/kup/armcommando); False = elke keer opnieuw de zoekhouding
+ZOEK_TEST_DRAAIEN = 5   # (V) zoveel keer draaien in testkeuze t van zoek_ronde.py
+ZOEK_TEST_PAUZE = 1.5   # (V) s stilstaan tussen twee testdraaien, om de arm te bekijken
 ZOEKRONDE_DRAAI_S = 0.4     # (V) s draaien per stukje als hij niets ziet
 ZOEKRONDE_MAX_S = 600       # (V) s, daarna stopt de zoekronde
 ZOEKRONDE_VOL_S = 16.0      # (M) s draaien zonder een blokje = een volledige ronde (alleen voor opruimen.py). 360 graden / 27 graden per s = 13,3 s, plus marge

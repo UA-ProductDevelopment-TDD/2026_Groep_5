@@ -407,16 +407,39 @@ class CleanUpTest(unittest.TestCase):
         result, emptied, _ = self.go([(2, 'maximale tijd voorbij')], clock=lambda: next(times))
         self.assertEqual((result[0], emptied), (2, [2]))
 
-    def search(self, seen, skip, stop=True):
-        """zoek_ronde() while the camera sees `seen`: (result, grabs, turns)."""
+    def search(self, seen, skip, stop=True, still=True, grabbed=True):
+        """zoek_ronde() while the camera sees `seen`: (result, grabs, turns). still = ZOEK_ARM_STIL, grabbed = every grab succeeds."""
         tray = mock.Mock(BLOKJES_IN_BAKJE=0)
 
         def grab(_colour, arm):
-            tray.BLOKJES_IN_BAKJE += 1
-            return True
+            tray.BLOKJES_IN_BAKJE += grabbed
+            return grabbed
+        self.tray = tray
+        clock = iter(range(0, 10 ** 6, 5))
         with mock.patch.object(zoek_ronde, 'robot', tray), mock.patch.object(zoek_ronde, '_kijk', return_value=seen), \
+                mock.patch.object(P, 'ZOEK_ARM_STIL', still), mock.patch.object(zoek_ronde.time, 'time', lambda: next(clock)), \
                 mock.patch.object(zoek_ronde.naderen, 'naderen_en_grijpen', side_effect=grab) as grabs, contextlib.redirect_stdout(io.StringIO()):
-            return zoek_ronde.zoek_ronde('rood', skip, stop), grabs.call_count, tray.draai_links.call_count
+            turns = tray.draai_arm_stil if still else tray.draai_links
+            return zoek_ronde.zoek_ronde('rood', skip, stop), grabs.call_count, turns.call_count
+
+    def test_arm_still_takes_the_search_pose_only_at_the_start_and_after_a_grab(self):
+        self.search(None, None)
+        self.assertEqual(self.tray.zoekhouding.call_count, 1)
+        self.assertEqual({name for name, _, _ in self.tray.method_calls}, {'zoekhouding', 'draai_arm_stil'})
+        _, grabs, _ = self.search((.5, .5), None)
+        self.assertEqual(self.tray.zoekhouding.call_count, 1 + grabs)
+
+    def test_a_failed_grab_searches_on(self):
+        _, grabs, turned = self.search((.5, .5), None, stop=False, grabbed=False)
+        self.assertGreater(grabs, 1)
+        self.assertEqual(turned, grabs)
+        self.assertEqual(self.tray.zoekhouding.call_count, 1 + grabs)
+
+    def test_arm_not_still_turns_as_before(self):
+        _, _, turned = self.search(None, None, still=False)
+        self.assertGreater(turned, 0)
+        self.tray.zoekhouding.assert_not_called()          # _kijk (patched away here) takes it
+        self.tray.draai_arm_stil.assert_not_called()
 
     def test_search_stops_after_one_empty_round_or_only_delivered_bricks(self):
         turns = math.ceil(P.ZOEKRONDE_VOL_S / P.ZOEKRONDE_DRAAI_S)

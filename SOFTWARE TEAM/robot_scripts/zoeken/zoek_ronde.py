@@ -11,9 +11,13 @@ Wat het doet: zoek_ronde(kleur)
   Hij stopt als er BAKJE_LEEG_NA blokjes in het bakje zitten of na ZOEKRONDE_MAX_S seconden. De tijd wordt tussen twee stappen
   gecontroleerd: een bezige naderen_en_grijpen wordt niet afgebroken. Stop in het paneel breekt het script meteen af.
   Geeft (aantal blokjes, reden van stoppen).
+  ZOEK_ARM_STIL = True: de zoekhouding neemt hij 1 keer bij de start en opnieuw na elke naderen_en_grijpen (en na overslaan(), dat de arm
+  beweegt). Daartussen alleen robot.draai_arm_stil(), stilstaan, nieuw beeld, kijken. False: draaien met kvtL en voor elk beeld opnieuw
+  de zoekhouding.
 
 Hoe testen: tabblad Robot > Connect Bittle en tabblad Camera > Connect, maak het bakje leeg, dan ▶ Run en typ de kleur. Leg
 blokjes rondom hem, dichtbij en ver, ook achter hem.
+Testkeuze t: hij draait ZOEK_TEST_DRAAIEN keer zonder te zoeken, met ZOEK_TEST_PAUZE s ertussen. Kijk of de arm stil blijft.
 
 Klaar als: hij draait tot hij een blokje ziet, het in het bakje legt, het volgende zoekt en stopt bij een vol bakje.
 """
@@ -32,8 +36,10 @@ BAKJE_VOL, RONDE_LEEG = "bakje vol", "een volledige ronde niets gevonden"   # re
 
 
 def _kijk(kleur):
-    """In de zoekhouding 1 beeld nemen van na het stilstaan. Waar een blokje van deze kleur ligt ((x, y) in beeld, van 0 tot 1), of None."""
-    robot.zoekhouding()
+    """In de zoekhouding (ZOEK_ARM_STIL: daar staat hij al) 1 beeld nemen van na het stilstaan. Waar een blokje van deze kleur ligt
+    ((x, y) in beeld, van 0 tot 1), of None."""
+    if not P.ZOEK_ARM_STIL:
+        robot.zoekhouding()
     z = robot.zie_blokje(kleur, na=time.time() + robot.naderen_instellingen()["wacht"])
     robot.toon_live(draai_naar_blokje.teken(z, robot.draai_instellingen()["marge"]))
     if z.vlek is None:
@@ -45,7 +51,10 @@ def _kijk(kleur):
 
 def _draai():
     print(f"{P.ZOEKRONDE_DRAAI_S:g} s naar links draaien.", flush=True)
-    robot.draai_links(P.ZOEKRONDE_DRAAI_S)
+    if P.ZOEK_ARM_STIL:
+        robot.draai_arm_stil("links", P.ZOEKRONDE_DRAAI_S)
+    else:
+        robot.draai_links(P.ZOEKRONDE_DRAAI_S)
 
 
 def zoek_ronde(kleur, overslaan=None, stop_na_ronde=False):
@@ -54,6 +63,8 @@ def zoek_ronde(kleur, overslaan=None, stop_na_ronde=False):
     einde = time.time() + P.ZOEKRONDE_MAX_S
     aantal = 0
     gedraaid = 0.0   # s draaien sinds het laatste blokje dat hij pakte
+    if P.ZOEK_ARM_STIL:
+        robot.zoekhouding()
     while True:
         if robot.BLOKJES_IN_BAKJE >= P.BAKJE_LEEG_NA:
             reden = BAKJE_VOL
@@ -66,17 +77,21 @@ def zoek_ronde(kleur, overslaan=None, stop_na_ronde=False):
             break
         gezien = _kijk(kleur)
         if gezien is not None and overslaan is not None:
-            if overslaan(kleur, gezien):
+            blijft = overslaan(kleur, gezien)
+            if P.ZOEK_ARM_STIL or not blijft:
+                robot.zoekhouding()   # overslaan() heeft de arm bewogen
+            if blijft:
                 print("Dat blokje blijft liggen.", flush=True)
                 gezien = None
-            else:
-                robot.zoekhouding()   # overslaan() heeft de arm bewogen
         if gezien is None:
             _draai()
             gedraaid += P.ZOEKRONDE_DRAAI_S
             continue
         print("Naderen en grijpen.", flush=True)
-        if naderen.naderen_en_grijpen(kleur, arm=True):
+        gelukt = naderen.naderen_en_grijpen(kleur, arm=True)
+        if P.ZOEK_ARM_STIL:
+            robot.zoekhouding()   # naderen en grijpen heeft de arm bewogen
+        if gelukt:
             aantal += 1
             gedraaid = 0.0
             print(f"Gelukt: {aantal} {kleur} blokje(s) tot nu toe.", flush=True)
@@ -88,8 +103,26 @@ def zoek_ronde(kleur, overslaan=None, stop_na_ronde=False):
     return aantal, reden
 
 
+def test_draaien():
+    """Testkeuze t: alleen draaien met stille arm, niet zoeken."""
+    robot.zoekhouding()
+    robot.vraag(f"Zet hem met vrije ruimte rondom en druk Enter: hij draait {P.ZOEK_TEST_DRAAIEN} keer {P.ZOEKRONDE_DRAAI_S:g} s naar links")
+    for nummer in range(1, P.ZOEK_TEST_DRAAIEN + 1):
+        print(f"Draai {nummer}/{P.ZOEK_TEST_DRAAIEN}.", flush=True)
+        robot.draai_arm_stil("links", P.ZOEKRONDE_DRAAI_S)
+        time.sleep(P.ZOEK_TEST_PAUZE)
+    stil = grijpen.vraag_ja_nee("Bleef de arm de hele tijd stil en stond hij na elke draai stil? j/n")
+    print(f"Resultaat: {'goed' if stil else 'NIET goed'}.", flush=True)
+
+
 def main():
     robot.controleer(robot=True, camera=True)
+    if robot.vraag("Druk Enter om te zoeken, of typ t om alleen het draaien te testen").strip().lower() == "t":
+        try:
+            test_draaien()
+        finally:
+            robot.rechtstaan()
+        return
     kleur = grijpen.vraag_kleur()
     try:
         zoek_ronde(kleur)

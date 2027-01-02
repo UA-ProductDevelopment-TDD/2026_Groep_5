@@ -599,6 +599,19 @@ def draai_rechts(seconden):
     _gang("draaien", P.CMD_RECHTS, seconden)
 
 
+def draai_arm_stil(kant, seconden):
+    """Draai 'seconden' s naar 'kant' ("links"/"rechts") met kvtL/kvtR, en stop met ALLEEN de poten op GRIJP_STAND (1 #pose): geen kbalance,
+    kup of armcommando, dus de arm krijgt niets. Bij een fout stopt hij ook (finally). Stop in het paneel stuurt zelf kbalance."""
+    commando = {"links": P.CMD_LINKS, "rechts": P.CMD_RECHTS}[kant]
+    gyro_voor("draaien")
+    try:
+        stuur(commando)
+        time.sleep(max(0.0, float(seconden)))
+    finally:
+        lichaam_schuiven(0, P.PAUZE_NA_STOP)
+    gyro_voor("rondkijken")
+
+
 def _skills():
     try:
         with open(P.SKILLS_BESTAND, encoding="utf-8") as bestand:

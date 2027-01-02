@@ -1158,6 +1158,24 @@ class NaderTest(unittest.TestCase):
         self.assertEqual(len(looked), self.robot.P.NADEREN_KIJK_POGINGEN)
         self.assertNotIn(self.robot.P.CMD_VOORUIT, sent)
 
+    def test_turning_with_a_still_arm_sends_only_the_gait_and_the_legs(self):
+        P = self.robot.P
+        for side, command in (('links', P.CMD_LINKS), ('rechts', P.CMD_RECHTS)):
+            for error in (None, RuntimeError):
+                sent = []
+
+                def sleep(seconds):
+                    if error and seconds == 0.4:   # the wait while he turns
+                        raise error
+                with mock.patch.object(self.robot, '_vraag', self.fake_vraag(sent)), mock.patch.object(self.robot.time, 'sleep', sleep):
+                    if error:
+                        self.assertRaises(error, self.robot.draai_arm_stil, side, 0.4)
+                    else:
+                        self.robot.draai_arm_stil(side, 0.4)
+                moves = [c for c in sent if not c.startswith('g')]
+                self.assertEqual(moves[0], command)
+                self.assertEqual(moves[1:], [self.pose(0)])
+
     def test_an_old_picture_stops_at_once_until_a_new_one(self):
         P = self.robot.P
         result, sent = self.walk((0.6, 0.2), (0.6, 0.2), (0.6, 0.2), (0.6, 0.9), (0.6, 0.9), times=[1, 1, 1, 2, 3])
