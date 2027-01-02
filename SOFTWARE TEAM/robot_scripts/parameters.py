@@ -204,6 +204,10 @@ STOP_VOORUITKIJK = 2.0   # tabblad Python scripts > Naderen > Opslaan
 STOP_LIJN_BEELDEN = 2   # (V) zoveel beelden na elkaar moet het (straks) voorbij STOP_LIJN zijn: niet stoppen op 1 uitschieter
 DRAAI_PIXELS_PER_S = 850   # (M) zoveel pixels schuift het blokje in beeld per seconde draaien (gemeten 2026-12-26, dichte zone)
 NADEREN_DICHTBIJ_Y = 0.45   # (M) laatst gezien op deze hoogte of lager in de zoekhouding en dan weg = te dichtbij, niet kwijt
+NADEREN_DICHTBIJ_KWIJT_BEELDEN = 5   # (V) "te dichtbij" pas na zoveel gemiste beelden na elkaar ...
+NADEREN_DICHTBIJ_KWIJT_S = 0.2   # (V) ... EN zoveel s zonder blokje
+NADEREN_KIJK_MARGE = 0.10   # (V) zover boven de STOP_LIJN: bij kleine stapjes meteen naar de kijkhouding, en na "te dichtbij" daarboven weer doorlopen
+NADEREN_KIJK_POGINGEN = 2   # (V) zo vaak niets zien in de kijkhouding, dan geeft naderen() op
 NADEREN_ACHTERUIT_MAX = 4   # (V) zo vaak een stapje achteruit om een te dichtbij blokje weer te zien
 STOP_LIJN_KLEUR = (0, 140, 255)   # BGR, oranje: de stoplijn op het beeld
 CMD_BOCHT_LINKS = "kwkL"   # (V) wandelen met een bocht naar links (voor een Bittle met arm bestaat ook kwkArmL)

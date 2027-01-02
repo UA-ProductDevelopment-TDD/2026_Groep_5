@@ -12,10 +12,14 @@ naderen(kleur), in de zoekhouding met de klauw DICHT, in de dichte zone met de k
        bij met CMD_BOCHT_LINKS/RECHTS zonder te stoppen. Hij stopt voorspellend: als y + (zakken per beeld x
        STOP_VOORUITKIJK) STOP_LIJN_BEELDEN (2) beelden na elkaar de STOP_LIJN (oranje) haalt: verder bij 3. Was het blokje in de
        kijkhouding niet te zien, dan gaat hij pas weer daarheen als y in de zoekhouding de STOP_LIJN echt haalt; tot dan kleine stapjes.
-       Verdwijnt het terwijl het al onder NADEREN_DICHTBIJ_Y lag, dan is het te dichtbij: meteen stoppen, stapjes
-       ACHTERUIT_STAP_S tot hij het weer ziet (hooguit NADEREN_ACHTERUIT_MAX), dan alleen nog kleine stapjes.
+       Verdwijnt het terwijl het al onder NADEREN_DICHTBIJ_Y lag (NADEREN_DICHTBIJ_KWIJT_BEELDEN gemiste beelden na elkaar EN
+       NADEREN_DICHTBIJ_KWIJT_S s), dan is het te dichtbij: stoppen en kijken; niet te zien, dan achteruit verschuiven (hooguit
+       NADEREN_ACHTERUIT_MAX stappen). Ligt het dan boven de STOP_LIJN - NADEREN_KIJK_MARGE, dan wandelt hij weer doorlopend, anders
+       alleen nog kleine stapjes. Bij kleine stapjes en een blokje op of onder die grens: geen stap meer, meteen de kijkhouding. Ziet hij
+       daar NADEREN_KIJK_POGINGEN keer niets, dan geeft naderen() op.
        Komt er NADEREN_WAAKHOND_S s geen beeld, dan staat hij stil.
-       Geeft de camera hetzelfde oude beeld nog eens, dan stopt hij meteen en wandelt pas verder bij een nieuw beeld.
+       Geeft de camera hetzelfde oude beeld nog eens, dan stopt hij meteen, zet de arm terug op de zoekhoek en wandelt pas verder
+       bij een beeld van daarna.
        Ligt het blokje NADEREN_STOP_OPZIJ_BEELDEN beelden na elkaar meer dan NADEREN_STOP_OPZIJ naast het midden (DOELVAK_X), dan
        stopt hij, centreert opnieuw met draai_naar_blokje en wandelt verder (telt niet als kwijt).
     "stapjes":    2. VOORUIT_STAP_S vooruit, stilstaan, arm terug op de zoekhoek, nieuw beeld, en opnieuw vanaf 1, tot het
@@ -177,6 +181,7 @@ def _doorlopen(kleur, einde):
     gezien = time.time()   # wanneer het blokje het laatst in beeld was
     beeld_tijd, oud_sinds = None, None   # tijd van het vorige beeld; oud_sinds = sinds wanneer hij op een nieuw beeld wacht
     opzij = 0   # zoveel beelden na elkaar ligt het meer dan NADEREN_STOP_OPZIJ naast het midden
+    na = None   # na een oud beeld: alleen een beeld van na dit tijdstip telt
     try:
         hond.voed()
         robot.start_lopen(P.CMD_VOORUIT)
@@ -185,7 +190,7 @@ def _doorlopen(kleur, einde):
             w = robot.naderen_instellingen()
             marge = robot.draai_instellingen()["marge"]
             begin = time.time()
-            z = robot.zie_blokje(kleur)
+            z = robot.zie_blokje(kleur) if na is None else robot.zie_blokje(kleur, na=na)
             duur = time.time() - begin
             tijd = robot.beeld_info().get("tijd")
             if tijd is not None and tijd == beeld_tijd:   # hetzelfde oude beeld: niet blind doorlopen
@@ -194,8 +199,11 @@ def _doorlopen(kleur, einde):
                     hond.stop()
                     robot.stop_lopen()
                     gang, oud_sinds = None, begin
+                    _zoek_arm()   # kbalance zette de arm op 0
+                    _bewogen()
+                    na = time.time() + w["wacht"]
                 continue
-            beeld_tijd = tijd
+            beeld_tijd, na = tijd, None
             if oud_sinds is not None:
                 print("Weer een nieuw beeld: verder.", flush=True)
                 gezien += time.time() - oud_sinds   # het stilstaan telt niet mee voor "kwijt"
@@ -207,11 +215,13 @@ def _doorlopen(kleur, einde):
                 hond.gebeten, gang = False, None   # hij staat stil: de gang opnieuw sturen
             if z.vlek is None:
                 opzij = 0
-                if _was_dichtbij():
-                    print(f"Uit beeld terwijl het dichtbij was (y = {_laatste['y']:.2f}): te dichtbij, meteen stoppen.", flush=True)
-                    return "dichtbij"
                 kwijt += 1   # gemiste beelden na elkaar
                 weg = time.time() - gezien
+                if _was_dichtbij():
+                    if kwijt >= P.NADEREN_DICHTBIJ_KWIJT_BEELDEN and weg >= P.NADEREN_DICHTBIJ_KWIJT_S:   # niet op 1 gemist beeld
+                        print(f"Uit beeld terwijl het dichtbij was (y = {_laatste['y']:.2f}): te dichtbij, stoppen.", flush=True)
+                        return "dichtbij"
+                    continue
                 if kwijt >= P.DRAAI_KWIJT_BEELDEN and weg >= P.NADEREN_WANDEL_KWIJT_S:   # in tijd: bij 30 beelden/s zijn 3 beelden maar 0,1 s
                     print(f"Al {weg:.1f} s geen {kleur} blokje. Kwijt: stoppen en opnieuw zoeken.", flush=True)
                     return None
@@ -649,6 +659,7 @@ def naderen(kleur, arm=False):
     _laatste.update(z=None, x=None, y=None, doelvak_x=None)
     _zoekhouding()
     zoekpogingen, kleine_stapjes, opnieuw_zoeken = 0, False, False
+    niet_gezien = 0   # zo vaak niets gezien in de kijkhouding
     while time.time() < einde:
         if opnieuw_zoeken:
             opnieuw_zoeken = False
@@ -682,14 +693,25 @@ def naderen(kleur, arm=False):
             if gekomen == "scheef":
                 continue   # bovenaan de lus centreert draai_naar_blokje opnieuw; geen zoekpoging
             if gekomen == "dichtbij":
-                kleine_stapjes = True
-                opnieuw_zoeken = not _achteruit_tot_zichtbaar(kleur)
+                grens = w["stop_lijn"] - P.NADEREN_KIJK_MARGE
+                kijk = _kijk_zoek(kleur)
+                if kijk is None or kijk.vlek is None:
+                    if not _achteruit_tot_zichtbaar(kleur):
+                        kleine_stapjes, opnieuw_zoeken = True, True
+                        continue
+                    kijk = _laatste["z"]
+                kleine_stapjes = kijk.midden[1] >= grens
+                if not kleine_stapjes:
+                    print(f"Weer in beeld en nog ver genoeg (y = {kijk.midden[1]:.2f} < {grens:.2f}): weer doorlopend wandelen.", flush=True)
+                    _schuif_terug()
                 continue
             if gekomen is None:
                 opnieuw_zoeken = True
                 continue
-        # Na een mislukte blik in de kijkhouding pas weer daarheen als het blokje de STOP_LIJN echt haalt; tot dan kleine stapjes.
-        if doorlopend and (not kleine_stapjes or z.midden[1] >= w["stop_lijn"]) or not doorlopend and z.afstand == "dicht":
+        # Na "te dichtbij" of niets zien in de kijkhouding: kleine stapjes tot vlak voor de STOP_LIJN, daar geen stap meer.
+        grens = w["stop_lijn"] - P.NADEREN_KIJK_MARGE
+        bij_lijn = kleine_stapjes and z.midden[1] >= grens
+        if bij_lijn or doorlopend and not kleine_stapjes or not doorlopend and z.afstand == "dicht":
             print("Kijkhouding en kleine stapjes.", flush=True)
             uitkomst = _laatste_stuk(kleur, einde, arm)
             if uitkomst == "kwijt":
@@ -698,6 +720,10 @@ def naderen(kleur, arm=False):
                 continue
             if uitkomst is not None:
                 return uitkomst
+            niet_gezien += 1
+            if niet_gezien >= P.NADEREN_KIJK_POGINGEN:
+                print(f"{niet_gezien} keer niets gezien in de kijkhouding: opgeven.", flush=True)
+                return False
             # Niet gezien in de kijkhouding: eerst vanuit de zoekhouding nakijken of het nog voor hem ligt of eronder.
             print("Niet gezien in de kijkhouding: nakijken in de zoekhouding.", flush=True)
             kleine_stapjes = True
@@ -711,6 +737,8 @@ def naderen(kleur, arm=False):
                 else:
                     opnieuw_zoeken = True
                 continue
+            if ver.midden[1] >= grens:
+                continue   # al vlak voor de STOP_LIJN: geen stap, meteen weer de kijkhouding
             print(f"Het ligt nog voor hem: {w['klein']:g} s vooruit.", flush=True)
             stap = w["klein"]
         else:
