@@ -195,7 +195,7 @@ NADEREN_ZELFDE_PIXELS = 8   # (V) 2 beelden komen overeen als het middelpunt van
 NADEREN_BEELDEN_MAX = 6   # (V) zoveel beelden proberen om er 2 gelijke na elkaar te krijgen, dan opnieuw (nog niet bewegen)
 # Doorlopend wandelen (NADEREN_MANIER = "doorlopend"): wandelen en bijsturen zonder te stoppen tot het blokje voorbij STOP_LIJN komt.
 NADEREN_MANIER = 'doorlopend'   # tabblad Python scripts > Naderen > Opslaan
-STOP_LIJN = 0.75   # tabblad Python scripts > Naderen > Opslaan
+STOP_LIJN = 0.7   # tabblad Python scripts > Naderen > Opslaan
 STOP_VOORUITKIJK = 2.0   # tabblad Python scripts > Naderen > Opslaan
 STOP_LIJN_BEELDEN = 2   # (V) zoveel beelden na elkaar moet het (straks) voorbij STOP_LIJN zijn: niet stoppen op 1 uitschieter
 DRAAI_PIXELS_PER_S = 850   # (M) zoveel pixels schuift het blokje in beeld per seconde draaien (gemeten 2026-12-26, dichte zone)
@@ -289,7 +289,7 @@ DOELLIJN_MARGE = 0.03   # tabblad Camera > Zoekhouding en zones > Opslaan
 # DOELLIJN en DOELLIJN_MARGE zijn OUD en worden niet meer gebruikt: het DOELVAK vervangt ze. Het blokje ligt goed (robot.grijpklaar,
 # robot.nader_blokje, grijpen.py) als het MIDDELPUNT van het blokje in het DOELVAK ligt. X/Y = midden van het vak, B/H = breedte en hoogte
 # (fracties van het beeld; 0 = links/boven, 1 = rechts/onder). Instellen met de schuifjes of leren met grijpen.py modus "d".
-DOELVAK_X = 0.58   # tabblad Camera > Zoekhouding en zones > Opslaan
+DOELVAK_X = 0.52   # tabblad Camera > Zoekhouding en zones > Opslaan
 DOELVAK_Y = 0.67   # tabblad Camera > Zoekhouding en zones > Opslaan
 DOELVAK_B = 0.08   # tabblad Camera > Zoekhouding en zones > Opslaan
 DOELVAK_H = 0.15   # tabblad Camera > Zoekhouding en zones > Opslaan
