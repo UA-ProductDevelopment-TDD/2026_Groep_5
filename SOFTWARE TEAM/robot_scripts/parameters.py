@@ -384,7 +384,7 @@ LEGEN_HOUDEN = 2.0   # tabblad Python scripts > Legen > Opslaan
 # legen/legen.py: LEGEN_HOUDEN, LEGEN_ZIT_WACHT en de LEGEN_SCHUD_* stel je ook in bij tabblad Python scripts > legen/legen.py > Opslaan.
 LEGEN_ZIT_WACHT = 2.0   # tabblad Python scripts > Legen > Opslaan
 LEGEN_SCHUD_MANIER = 'achterpoten'   # tabblad Python scripts > Legen > Opslaan
-LEGEN_SCHUD_AANTAL = 3   # tabblad Python scripts > Legen > Opslaan
+LEGEN_SCHUD_AANTAL = 1   # tabblad Python scripts > Legen > Opslaan
 LEGEN_SCHUD_HOEK = 10   # tabblad Python scripts > Legen > Opslaan
 LEGEN_SCHUD_TEMPO = 0.4   # tabblad Python scripts > Legen > Opslaan
 LEGEN_ARM_WACHT = 0.5       # (V) s wachten tot de arm op ARM_RUST staat
